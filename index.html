@@ -83,6 +83,9 @@
   .btn.primary { background: #0a84ff; color: #fff; }
   .btn.secondary { background: #1c1c1e; color: #0a84ff; }
   .note { color: #8e8e93; font-size: 13px; line-height: 1.6; margin: 16px 4px 0; }
+  .hint { color: #8e8e93; font-size: 13px; text-align: center; }
+  #fadeVal, #insetVal { font-size: 32px; font-weight: 300; font-variant-numeric: tabular-nums; }
+  #fadeVal span, #insetVal span { font-size: 16px; margin-left: 4px; color: #aaa; }
 </style>
 </head>
 <body>
@@ -121,6 +124,24 @@
         </div>
         <input type="range" id="secRange" min="0.5" max="30" step="0.5" value="5">
       </div>
+      <div class="row col">
+        <div class="label">変わり方（クロスフェードの長さ）</div>
+        <div class="stepper">
+          <button id="fMinus" type="button">−</button>
+          <div id="fadeVal">1.5<span>秒</span></div>
+          <button id="fPlus" type="button">＋</button>
+        </div>
+        <div class="hint" id="fadeHint"></div>
+      </div>
+      <div class="row col">
+        <div class="label">本物のカードの縁を残す幅</div>
+        <div class="stepper">
+          <button id="iMinus" type="button">−</button>
+          <div id="insetVal">1.0<span>mm</span></div>
+          <button id="iPlus" type="button">＋</button>
+        </div>
+        <div class="hint" id="insetHint"></div>
+      </div>
     </div>
     <div class="group">
       <label class="row"><span>カードが映るまで黒い画面で待つ（最大3秒）</span><input type="checkbox" id="optWait" class="sw"></label>
@@ -130,7 +151,7 @@
     </div>
     <button id="startBtn" class="btn primary" type="button">保存してスタート</button>
     <button id="cancelBtn" class="btn secondary" type="button">キャンセル</button>
-    <p class="note">画面のどこかを2秒長押しすると、この設定画面が開きます。<br>「保存してスタート」を押すとカメラが立ち上がり直し、映像が出てから設定した秒数が経つと、ハートの2が本物のカードの映像に戻ります。</p>
+    <p class="note">画面のどこかを2秒長押しすると、この設定画面が開きます。<br>「保存してスタート」を押すとカメラが立ち上がり直し、映像が出てから設定した秒数が経つと、ハートの2が本物のカードの映像に戻ります（クロスフェードを0秒にするとパッと変わります）。</p>
   </div>
 </div>
 
@@ -143,7 +164,8 @@
 const CFG = {
   procW: 240,            // 認識に使う解像度（横幅px）。上げると精度↑・負荷↑
   cardW: 63, cardH: 88, cardR: 3.7,   // トランプのサイズ(mm)・角の丸み
-  expand: 1.02,          // 偽カードを本物より少し大きく描く倍率（はみ出し防止）
+  expand: 1.02,          // 縁を残す幅が0のとき、偽カードを本物より少し大きく描く倍率（はみ出し防止）
+  insetSoft: 0.8,        // 本物の縁から偽カードへ、なめらかに切り替える幅(mm)
   lineOffset: 0.7,       // 輪郭線を外側へずらす量（認識解像度のpx）
   holdFrames: 12,        // 一瞬見失っても偽カードを保持するフレーム数（その間は動きを予測して追う）
   bootMaxMs: 800,        // 起動時、カードが見つからなくても映像を出すまでの最大待ち時間
@@ -154,7 +176,7 @@ const CFG = {
   texBias: 0.8,          // 偽カードのぼかし具合（大きいほど柔らかい）
   grain: 0.022,          // 偽カードに足すノイズ量
 };
-const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false, waitCard: true };
+const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false, waitCard: true, fade: 1.5, inset: 1.0 };
 const STORE_KEY = 'cardcam.settings.v1';
 const ASPECT = CFG.cardW / CFG.cardH;
 
@@ -970,7 +992,7 @@ class Tracker {
   }
   expanded() {
     if (!this.pts) return null;
-    const c = centroid(this.pts), s = CFG.expand;
+    const c = centroid(this.pts), s = (typeof settings !== 'undefined' && settings.inset > 0) ? 1 : CFG.expand;
     return this.pts.map(p => [c[0] + (p[0] - c[0]) * s, c[1] + (p[1] - c[1]) * s]);
   }
 }
@@ -1031,7 +1053,7 @@ varying vec2 vUv;
 uniform sampler2D uVideo, uCard, uOcc;
 uniform mat3 uHinv;
 uniform vec4 uCrop;
-uniform float uMirror, uActive, uVisible, uFeather, uTime, uBias, uGrain;
+uniform float uMirror, uActive, uVisible, uFeather, uTime, uBias, uGrain, uInset, uSoft;
 uniform vec3 uT0, uT1, uT2, uT3;
 float sdRound(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + vec2(r); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -1046,7 +1068,8 @@ void main(){
       vec2 c = p.xy / p.z;
       vec2 mm = c * vec2(${CFG.cardW.toFixed(1)}, ${CFG.cardH.toFixed(1)});
       float d = sdRound(mm - vec2(${(CFG.cardW / 2).toFixed(2)}, ${(CFG.cardH / 2).toFixed(2)}), vec2(${(CFG.cardW / 2).toFixed(2)}, ${(CFG.cardH / 2).toFixed(2)}), ${CFG.cardR.toFixed(2)});
-      float a = clamp(0.5 - d / uFeather, 0.0, 1.0);
+      // 外周 uInset(mm) は本物のカードの縁を見せ、そこから uSoft(mm) かけてなめらかに偽カードにする
+      float a = uInset > 0.0 ? smoothstep(0.0, max(uSoft, uFeather), -d - uInset) : clamp(0.5 - d / uFeather, 0.0, 1.0);
       if (a > 0.0) {
         vec2 cc = clamp(c, 0.0, 1.0);
         vec3 t = mix(mix(uT0, uT1, cc.x), mix(uT2, uT3, cc.x), cc.y);
@@ -1085,7 +1108,7 @@ function initGL() {
   const loc = gl.getAttribLocation(prog, 'aPos');
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  ['uVideo', 'uCard', 'uOcc', 'uHinv', 'uCrop', 'uMirror', 'uActive', 'uVisible', 'uFeather', 'uTime', 'uBias', 'uGrain', 'uT0', 'uT1', 'uT2', 'uT3']
+  ['uVideo', 'uCard', 'uOcc', 'uHinv', 'uCrop', 'uMirror', 'uActive', 'uVisible', 'uFeather', 'uTime', 'uBias', 'uGrain', 'uT0', 'uT1', 'uT2', 'uT3', 'uInset', 'uSoft']
     .forEach(n => { U[n] = gl.getUniformLocation(prog, n); });
   gl.uniform1i(U.uVideo, 0); gl.uniform1i(U.uCard, 1); gl.uniform1i(U.uOcc, 2);
   const mk = () => {
@@ -1196,9 +1219,9 @@ async function requestWakeLock() {
 // ======================= 状態（タイマー） =======================
 const detector = new Detector();
 const tracker = new Tracker();
-const run = { bootStart: 0, visibleAt: 0, countStart: 0, switched: false, streak: 0 };
+const run = { bootStart: 0, visibleAt: 0, countStart: 0, switchAt: 0, switched: false, streak: 0, mix: 1 };
 function resetRun() {
-  run.bootStart = 0; run.visibleAt = 0; run.countStart = 0; run.switched = false; run.streak = 0;
+  run.bootStart = 0; run.visibleAt = 0; run.countStart = 0; run.switchAt = 0; run.switched = false; run.streak = 0; run.mix = 1;
   tracker.reset();
   renderBlack();
 }
@@ -1243,19 +1266,26 @@ function processFrame(now) {
   const bootMax = settings.waitCard ? CFG.waitCardMs : CFG.bootMaxMs;
   if (!run.visibleAt && (run.streak >= CFG.bootNeedFrames || now - run.bootStart > bootMax)) run.visibleAt = now;
   if (run.visibleAt && !run.countStart && (!settings.fromDetect || tracker.pts)) run.countStart = now;
-  if (run.countStart && !run.switched && now - run.countStart >= settings.seconds * 1000) run.switched = true;
+  if (run.countStart && !run.switchAt && now - run.countStart >= settings.seconds * 1000) run.switchAt = now;
+  // 切り替え：fade 秒かけて偽カードを薄くしていく（0秒ならパッと）。なめらかに見えるよう緩急をつける
+  if (run.switchAt) {
+    const fadeMs = settings.fade * 1000;
+    const t = fadeMs > 0 ? clamp(1 - (now - run.switchAt) / fadeMs, 0, 1) : 0;
+    run.mix = t * t * (3 - 2 * t);
+    if (t <= 0) run.switched = true;
+  } else run.mix = 1;
 
-  const active = !run.switched && !!tracker.pts;
+  const active = !run.switched && run.mix > 0 && !!tracker.pts;
   const q = active ? tracker.expanded() : null;
   if (q) detector.computeOcc(q.map(p => [p[0] * pw, p[1] * ph]));
   procMs = procMs * 0.9 + (performance.now() - t0) * 0.1;
 
   const visible = run.visibleAt ? Math.min(1, (now - run.visibleAt) / 150) : 0;
-  render(now, q, visible);
+  render(now, q, visible, run.mix);
   drawDebug(det, q);
 }
 
-function render(now, q, visible) {
+function render(now, q, visible, mix) {
   gl.viewport(0, 0, glCanvas.width, glCanvas.height);
   gl.useProgram(prog);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texVideo);
@@ -1283,7 +1313,7 @@ function render(now, q, visible) {
       gl.uniform3f(U.uT1, tn[1][0] / 255, tn[1][1] / 255, tn[1][2] / 255);
       gl.uniform3f(U.uT2, tn[2][0] / 255, tn[2][1] / 255, tn[2][2] / 255);
       gl.uniform3f(U.uT3, tn[3][0] / 255, tn[3][1] / 255, tn[3][2] / 255);
-      active = 1;
+      active = mix;
     }
   }
   gl.uniform4f(U.uCrop, crop[0], crop[1], crop[2], crop[3]);
@@ -1293,6 +1323,8 @@ function render(now, q, visible) {
   gl.uniform1f(U.uTime, now / 1000);
   gl.uniform1f(U.uBias, CFG.texBias);
   gl.uniform1f(U.uGrain, CFG.grain);
+  gl.uniform1f(U.uInset, settings.inset || 0);
+  gl.uniform1f(U.uSoft, CFG.insetSoft);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 function renderBlack() {
@@ -1322,8 +1354,8 @@ function drawDebug(det, q) {
   if (tracker.pts) poly(tracker.pts, q ? '#30d158' : '#ff9f0a', 2);
   const remain = run.countStart ? Math.max(0, settings.seconds - (performance.now() - run.countStart) / 1000) : settings.seconds;
   const lines = [
-    `状態: ${run.switched ? '本物を表示' : (tracker.pts ? 'ハートの2を表示中' : 'カード未検出')}`,
-    `切替まで: ${run.switched ? '-' : remain.toFixed(1) + '秒'}`,
+    `状態: ${run.switched ? '本物を表示' : (run.switchAt ? '切り替え中 ' + Math.round(run.mix * 100) + '%' : (tracker.pts ? 'ハートの2を表示中' : 'カード未検出'))}`,
+    `切替まで: ${run.switchAt ? '-' : remain.toFixed(1) + '秒'}`,
     `認識: ${det ? det.score.toFixed(2) : '--'}  しきい値 ${det ? det.T : '--'}`,
     `${fps.toFixed(0)}fps  処理 ${procMs.toFixed(1)}ms  ${video.videoWidth}x${video.videoHeight}`,
   ];
@@ -1384,9 +1416,24 @@ const secRange = $('secRange'), secVal = $('secVal');
 let draft = null;
 function showSec() { secVal.innerHTML = draft.seconds.toFixed(1) + '<span>秒</span>'; secRange.value = draft.seconds; }
 function setSec(v) { draft.seconds = clamp(Math.round(v * 2) / 2, 0.5, 60); showSec(); }
+function showFade() {
+  $('fadeVal').innerHTML = draft.fade.toFixed(1) + '<span>秒</span>';
+  $('fadeHint').textContent = draft.fade === 0 ? 'パッと一瞬で変わります' : 'じわっと変わります';
+}
+function setFade(v) { draft.fade = clamp(Math.round(v * 2) / 2, 0, 5); showFade(); }
+function showInset() {
+  $('insetVal').innerHTML = draft.inset.toFixed(1) + '<span>mm</span>';
+  $('insetHint').textContent = draft.inset === 0 ? '偽カードを端まで描きます' :
+    (draft.inset >= 2 ? '大きくしすぎると本物の角のマークが見えることがあります' : '外周は本物の縁を映し、指や縁のちらつきを防ぎます');
+}
+function setInset(v) { draft.inset = clamp(Math.round(v * 2) / 2, 0, 2); showInset(); }
 function openSettings() {
   draft = Object.assign({}, settings);
   showSec();
+  if (typeof draft.fade !== 'number') draft.fade = DEFAULTS.fade;
+  showFade();
+  if (typeof draft.inset !== 'number') draft.inset = DEFAULTS.inset;
+  showInset();
   $('optDetect').checked = draft.fromDetect;
   $('optWait').checked = draft.waitCard;
   $('optMirror').checked = draft.mirror;
@@ -1397,6 +1444,10 @@ function openSettings() {
 function closeSettings() { settingsEl.classList.add('hidden'); }
 $('minus').addEventListener('click', () => setSec(draft.seconds - 0.5));
 $('plus').addEventListener('click', () => setSec(draft.seconds + 0.5));
+$('fMinus').addEventListener('click', () => setFade(draft.fade - 0.5));
+$('fPlus').addEventListener('click', () => setFade(draft.fade + 0.5));
+$('iMinus').addEventListener('click', () => setInset(draft.inset - 0.5));
+$('iPlus').addEventListener('click', () => setInset(draft.inset + 0.5));
 secRange.addEventListener('input', () => setSec(parseFloat(secRange.value)));
 $('startBtn').addEventListener('click', () => {
   draft.fromDetect = $('optDetect').checked;
