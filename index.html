@@ -10,6 +10,18 @@
 <meta name="theme-color" content="#000000">
 <meta name="format-detection" content="telephone=no">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<!-- 起動時の画面（真っ黒）。ホーム画面に追加し直すと反映されます -->
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash-1320x2868.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash-1260x2736.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash-1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash-1284x2778.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash-1125x2436.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash-1242x2688.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash-828x1792.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash-750x1334.png">
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>カメラ</title>
@@ -20,19 +32,25 @@
     font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
     color: #fff; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
   }
+  :root {
+    --toph: calc(max(env(safe-area-inset-top), 20px) + 46px);
+    --pvh: min(calc(100vw * 4 / 3), calc(100vh - var(--toph) - 150px));
+  }
+  @supports (height: 100dvh) { :root { --pvh: min(calc(100vw * 4 / 3), calc(100dvh - var(--toph) - 150px)); } }
   #app { position: fixed; inset: 0; }
   #safe { position: absolute; visibility: hidden; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
-  #top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 20px 12px; }
+  #top { position: absolute; left: 0; right: 0; top: 0; height: var(--toph); display: flex; align-items: flex-end; justify-content: space-between; padding: 0 20px 12px; }
   #top svg { display: block; opacity: .95; }
-  #preview { position: absolute; left: 0; right: 0; overflow: hidden; background: #000; }
+  #preview { position: absolute; left: 0; right: 0; top: var(--toph); height: var(--pvh); overflow: hidden; background: #000; }
   #preview canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
   #flash { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .12s; }
   #flash.on { opacity: 1; transition: none; }
-  #bottom { position: absolute; left: 0; right: 0; bottom: 0; overflow: hidden; }
-  #modesWrap { position: absolute; left: 0; right: 0; top: 14px; height: 20px; overflow: hidden; }
+  #bottom { position: absolute; left: 0; right: 0; top: calc(var(--toph) + var(--pvh)); bottom: 0; overflow: hidden;
+    display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); }
+  #modesWrap { position: relative; flex: none; margin-top: 14px; height: 20px; overflow: hidden; }
   #modes { position: absolute; left: 0; top: 0; display: flex; gap: 24px; white-space: nowrap; font-size: 13px; font-weight: 600; letter-spacing: .6px; color: rgba(255,255,255,.92); }
   #modes .on { color: #ffd60a; }
-  #controls { position: absolute; left: 0; right: 0; height: 84px; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; }
+  #controls { position: relative; flex: 1; min-height: 84px; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; }
   #thumb { width: 48px; height: 48px; border-radius: 9px; background: #1c1c1e; border: 1.5px solid rgba(255,255,255,.18); }
   #shutter { width: 78px; height: 78px; border-radius: 50%; border: 4px solid #fff; display: flex; align-items: center; justify-content: center; }
   #shutter > div { width: 64px; height: 64px; border-radius: 50%; background: #fff; transition: transform .1s; }
@@ -105,6 +123,7 @@
       </div>
     </div>
     <div class="group">
+      <label class="row"><span>カードが映るまで黒い画面で待つ（最大3秒）</span><input type="checkbox" id="optWait" class="sw"></label>
       <label class="row"><span>カードを認識してから数える</span><input type="checkbox" id="optDetect" class="sw"></label>
       <label class="row"><span>左右反転表示（インカメラ標準）</span><input type="checkbox" id="optMirror" class="sw"></label>
       <label class="row"><span>認識枠を表示（練習用）</span><input type="checkbox" id="optDebug" class="sw"></label>
@@ -126,15 +145,16 @@ const CFG = {
   cardW: 63, cardH: 88, cardR: 3.7,   // トランプのサイズ(mm)・角の丸み
   expand: 1.02,          // 偽カードを本物より少し大きく描く倍率（はみ出し防止）
   lineOffset: 0.7,       // 輪郭線を外側へずらす量（認識解像度のpx）
-  holdFrames: 8,         // 一瞬見失っても偽カードを保持するフレーム数
+  holdFrames: 12,        // 一瞬見失っても偽カードを保持するフレーム数（その間は動きを予測して追う）
   bootMaxMs: 800,        // 起動時、カードが見つからなくても映像を出すまでの最大待ち時間
+  waitCardMs: 3000,      // 「カードが映るまで黒い画面で待つ」がONのときの最大待ち時間
   bootNeedFrames: 2,     // 起動時、この回数連続で認識できたら映像を出す
   minScore: 0.62,        // カードとみなすスコアの下限
   euro: { minCutoff: 1.2, beta: 20, dCutoff: 1.0 },  // 揺れ止めフィルタ
   texBias: 0.8,          // 偽カードのぼかし具合（大きいほど柔らかい）
   grain: 0.022,          // 偽カードに足すノイズ量
 };
-const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false };
+const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false, waitCard: true };
 const STORE_KEY = 'cardcam.settings.v1';
 const ASPECT = CFG.cardW / CFG.cardH;
 
@@ -370,8 +390,171 @@ class Detector {
     });
   }
 
-  // 凸包から四角形（4辺の直線）を当てはめる。1辺だけ画面外の場合は縦横比から補う
+  // 凸包から四角形を当てはめる：まず「まっすぐな区間」をまとめる方式、だめなら対角線方式
   fitQuad(hull, prev) {
+    return this.fitQuadEdges(hull, prev) || this.fitQuadFP(hull, prev);
+  }
+
+  // 凸包の辺を「向きがそろった区間」にまとめ、長い4本（画面端に沿う部分は除く）をカードの辺とみなす。
+  // 角が画面外に出ている・指で角が欠けている場合にも強い。3本しかない時は縦横比から残り1本を補う
+  fitQuadEdges(hull, prev) {
+    const { w, h } = this, n = hull.length;
+    if (n < 4) return null;
+    const E = []; let per = 0;
+    for (let i = 0; i < n; i++) {
+      const a = hull[i], b = hull[(i + 1) % n];
+      const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+      if (L < 1e-6) continue;
+      const border = (a[0] <= 1 && b[0] <= 1) || (a[0] >= w - 1 && b[0] >= w - 1) || (a[1] <= 1 && b[1] <= 1) || (a[1] >= h - 1 && b[1] >= h - 1);
+      E.push({ a, b, L, ang: Math.atan2(dy, dx), border });
+      per += L;
+    }
+    const m = E.length; if (m < 3) return null;
+    const ad = (x, y) => { let d = x - y; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return Math.abs(d); };
+    const TOL = 0.26;
+    let start = 0;
+    for (let i = 0; i < m; i++) {
+      const pr = E[(i - 1 + m) % m];
+      if (E[i].border || pr.border || ad(E[i].ang, pr.ang) > TOL) { start = i; break; }
+    }
+    const groups = []; let g = null;
+    for (let k = 0; k < m; k++) {
+      const e = E[(start + k) % m];
+      if (e.border) { g = null; continue; }
+      if (g && ad(e.ang, Math.atan2(g.sy, g.sx)) < TOL) {
+        g.edges.push(e); g.sx += Math.cos(e.ang) * e.L; g.sy += Math.sin(e.ang) * e.L; g.L += e.L;
+      } else {
+        g = { edges: [e], sx: Math.cos(e.ang) * e.L, sy: Math.sin(e.ang) * e.L, L: e.L, order: groups.length };
+        groups.push(g);
+      }
+    }
+    let sel = groups.filter(q => q.L >= 0.06 * per).sort((a, b) => b.L - a.L).slice(0, 5).sort((a, b) => a.order - b.order);
+    if (sel.length < 2) return null;
+    let cx = 0, cy = 0; for (const p of hull) { cx += p[0]; cy += p[1]; } cx /= n; cy /= n;
+    // 各区間に直線を当てはめる
+    const lines = sel.map(q => {
+      const xs = [], ys = [];
+      for (const e of q.edges) {
+        const st = Math.max(1, Math.ceil(e.L));
+        for (let s = 0; s <= st; s++) { xs.push(e.a[0] + (e.b[0] - e.a[0]) * s / st); ys.push(e.a[1] + (e.b[1] - e.a[1]) * s / st); }
+      }
+      let L = fitLine(xs, ys, xs.length);
+      let cxs = xs, cys = ys;
+      for (let it = 0; it < 2; it++) {
+        let ss = 0; const res = cxs.map((x, k) => { const r = Math.abs(L.nx * x + L.ny * cys[k] - L.c); ss += r * r; return r; });
+        const lim = Math.max(0.75, 2.2 * Math.sqrt(ss / cxs.length));
+        const nx = [], ny = [];
+        for (let k = 0; k < cxs.length; k++) if (res[k] <= lim) { nx.push(cxs[k]); ny.push(cys[k]); }
+        if (nx.length < 4) break;
+        L = fitLine(nx, ny, nx.length); cxs = nx; cys = ny;
+      }
+      if (L.nx * cx + L.ny * cy - L.c > 0) { L.nx = -L.nx; L.ny = -L.ny; L.c = -L.c; }
+      L.c += CFG.lineOffset;
+      L.dir = Math.atan2(q.sy, q.sx);
+      L.pts = cxs.map((x, k) => [x, cys[k]]);
+      return L;
+    });
+    // 指との境目（すぐ外側が肌色）はカードの辺ではないので除く
+    const S = this.S;
+    let keep = [];
+    lines.forEach((L, idx) => {
+      let sk = 0, tot = 0;
+      for (let j = 0; j < L.pts.length; j += 2) {
+        const x = Math.round(L.pts[j][0] + L.nx * 3), y = Math.round(L.pts[j][1] + L.ny * 3);
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        tot++; if (S[y * w + x]) sk++;
+      }
+      if (!(tot >= 4 && sk > tot * 0.5)) keep.push({ L, len: sel[idx].L });
+    });
+    if (keep.length > 4) keep = keep.slice().sort((a, b) => b.len - a.len).slice(0, 4).sort((a, b) => lines.indexOf(a.L) - lines.indexOf(b.L));
+    const linesAll = lines;
+    lines.length = 0; keep.forEach(o => lines.push(o.L));
+    const k = lines.length;
+    if (k < 2) return null;
+    const turn = i => ad(lines[(i + 1) % k].dir, lines[i].dir);
+    let diag = 0;
+    { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of hull) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } diag = Math.hypot(x1 - x0, y1 - y0); }
+    const near = p => p && Math.hypot(p[0] - cx, p[1] - cy) < 2.5 * diag;
+    if (k === 4) {
+      for (let i = 0; i < 4; i++) { const t = turn(i); if (t < 0.7 || t > 2.45) return null; }
+      const P = [];
+      for (let i = 0; i < 4; i++) { const c = intersect(lines[(i + 3) % 4], lines[i]); if (!near(c)) return null; P.push(c); }
+      return { pts: P, missing: -1 };
+    }
+    if (k === 2) {
+      // 2本：隣り合う2辺と、どちらかの辺が端まで見えていることから、縦横比で残りを補う
+      let L1 = lines[0], L2 = lines[1];
+      let t12 = ad(L2.dir, L1.dir);
+      if (t12 < 0.7 || t12 > 2.45) return null;
+      // 凸包の順で L1 の終わりと L2 の始まりが接する向きにそろえる
+      const C = intersect(L1, L2); if (!near(C)) return null;
+      const ext = (Ln) => {
+        let dx = Ln.ny, dy = -Ln.nx, sx = 0, sy = 0;
+        for (const p of Ln.pts) { sx += p[0] - C[0]; sy += p[1] - C[1]; }
+        if (dx * sx + dy * sy < 0) { dx = -dx; dy = -dy; }
+        let e = 0, far = C;
+        for (const p of Ln.pts) { const t = (p[0] - C[0]) * dx + (p[1] - C[1]) * dy; if (t > e) { e = t; far = p; } }
+        const full = far[0] > 3 && far[1] > 3 && far[0] < w - 3 && far[1] < h - 3;
+        return { dx, dy, e, full };
+      };
+      const A1 = ext(L1), A2 = ext(L2);
+      if (A1.e < 8 || A2.e < 8) return null;
+      let len1, len2;
+      const pick = (eFull, eOther) => {   // 端まで見えている辺の長さから、もう一方の長さを決める
+        const c1 = eFull / ASPECT, c2 = eFull * ASPECT;
+        const ok1 = c1 >= eOther * 0.97, ok2 = c2 >= eOther * 0.97;
+        if (ok1 && ok2 && prev) {
+          const ps = (dist(prev[0], prev[1]) + dist(prev[2], prev[3])) / 2, pl = (dist(prev[1], prev[2]) + dist(prev[3], prev[0])) / 2;
+          return Math.abs(ps - eFull) < Math.abs(pl - eFull) ? c1 : c2;
+        }
+        return ok1 ? c1 : (ok2 ? c2 : null);
+      };
+      if (A1.full && A2.full) {
+        const r = Math.min(A1.e, A2.e) / Math.max(A1.e, A2.e);
+        if (r < 0.55 || r > 0.9) return null;
+        len1 = A1.e; len2 = A2.e;
+      } else if (A1.full) { len1 = A1.e; len2 = pick(A1.e, A2.e); }
+      else if (A2.full) { len2 = A2.e; len1 = pick(A2.e, A1.e); }
+      else return null;
+      if (!len1 || !len2) return null;
+      const P1 = [C[0] + A1.dx * len1, C[1] + A1.dy * len1];
+      const P2 = [C[0] + A2.dx * len2, C[1] + A2.dy * len2];
+      const P3 = [P1[0] + A2.dx * len2, P1[1] + A2.dy * len2];
+      return { pts: [P1, C, P2, P3], missing: 2 };
+    }
+    // 3本：曲がり角が一番大きい所（ほぼ180°）に見えていない辺がある
+    let gi = 0; for (let i = 1; i < 3; i++) if (turn(i) > turn(gi)) gi = i;
+    if (turn(gi) < 2.45) return null;
+    // 並べ替え：A=見えない辺の直後, B=向かい側, C=見えない辺の直前
+    const A = lines[(gi + 1) % 3], B = lines[(gi + 2) % 3], C = lines[gi];
+    if (turn((gi + 1) % 3) < 0.7 || turn((gi + 2) % 3) < 0.7) return null;
+    const pAB = intersect(A, B), pBC = intersect(B, C);
+    if (!near(pAB) || !near(pBC)) return null;
+    const Lop = dist(pAB, pBC);
+    const away = (Ln, corner) => {     // 辺に沿って、角から点群のある方向へ
+      let dx = Ln.ny, dy = -Ln.nx, sx = 0, sy = 0;
+      for (const p of Ln.pts) { sx += p[0] - corner[0]; sy += p[1] - corner[1]; }
+      if (dx * sx + dy * sy < 0) { dx = -dx; dy = -dy; }
+      let ext = 0; for (const p of Ln.pts) ext = Math.max(ext, (p[0] - corner[0]) * dx + (p[1] - corner[1]) * dy);
+      return { dx, dy, ext };
+    };
+    const da = away(A, pAB), dc = away(C, pBC);
+    const ext = Math.max(da.ext, dc.ext);
+    let D = Lop / ASPECT;
+    const D2 = Lop * ASPECT;
+    if (D2 >= ext * 0.95 && prev) {
+      const ps = (dist(prev[0], prev[1]) + dist(prev[2], prev[3])) / 2, pl = (dist(prev[1], prev[2]) + dist(prev[3], prev[0])) / 2;
+      if (Math.abs(pl - Lop) < Math.abs(ps - Lop)) D = D2;
+    }
+    if (D < ext) D = ext;
+    const pA = [pAB[0] + da.dx * D, pAB[1] + da.dy * D];
+    const pC = [pBC[0] + dc.dx * D, pBC[1] + dc.dy * D];
+    // 並び：pA → pAB → pBC → pC（凸包の順）
+    return { pts: [pA, pAB, pBC, pC], missing: 3 };
+  }
+
+  // 旧方式：最も離れた2点（対角線）から四角形を作る
+  fitQuadFP(hull, prev) {
     const { w, h } = this, n = hull.length;
     let bi = 0, bj = 0, bd = -1;
     for (let i = 0; i < n; i++) {
@@ -757,10 +940,15 @@ const sqd = (a, b) => { let s = 0; for (let k = 0; k < 4; k++) { const dx = a[k]
 
 class Tracker {
   constructor() { this.reset(); }
-  reset() { this.pts = null; this.f = null; this.lost = 0; this.tints = null; }
+  reset() { this.pts = null; this.f = null; this.lost = 0; this.tints = null; this.vel = null; }
   update(det, w, h, t) {
     if (!det) {
-      if (this.pts && ++this.lost > CFG.holdFrames) this.reset();
+      if (!this.pts) return;
+      if (++this.lost > CFG.holdFrames) { this.reset(); return; }
+      if (this.vel) {                 // 直前の動きの向きに、少しずつ減速しながら進める
+        const k = Math.pow(0.8, this.lost);
+        this.pts = this.pts.map((p, i) => [p[0] + this.vel[i][0] * k, p[1] + this.vel[i][1] * k]);
+      }
       return;
     }
     let c = det.corners.map(p => [p[0] / w, p[1] / h]);
@@ -771,7 +959,9 @@ class Tracker {
       if (dist(centroid(c), centroid(this.pts)) > 0.25) this.f = null;
     }
     if (!this.f) this.f = Array.from({ length: 8 }, () => new OneEuro(CFG.euro));
+    const before = this.pts && this.lost === 0 ? this.pts : null;
     this.pts = c.map((p, k) => [this.f[k * 2].filter(p[0], t), this.f[k * 2 + 1].filter(p[1], t)]);
+    this.vel = before ? this.pts.map((p, i) => [p[0] - before[i][0], p[1] - before[i][1]]) : null;
     this.lost = 0;
     if (tints) {
       if (!this.tints) this.tints = tints.map(a => a.slice());
@@ -940,32 +1130,24 @@ function computeCrop() {
   if (va > ca) { const zw = ca / va; crop = [(1 - zw) / 2, 0, zw, 1]; }
   else { const zh = va / ca; crop = [0, (1 - zh) / 2, 1, zh]; }
 }
+// 画面の配置は CSS（セーフエリア対応）が決める。ここではキャンバスの解像度と表示モード文字の中央寄せだけ行う
 function layout() {
-  const W = window.innerWidth, H = window.innerHeight;
-  const safe = $('safe');
-  const sTop = parseFloat(getComputedStyle(safe).paddingTop) || 0;
-  const sBot = parseFloat(getComputedStyle(safe).paddingBottom) || 0;
-  const topH = Math.max(sTop, 20) + 46;
-  let pvH = Math.round(W * 4 / 3);
-  const minBottom = 150 + sBot * 0.6;
-  if (topH + pvH + minBottom > H) pvH = Math.max(200, H - topH - minBottom);
-  $('top').style.height = topH + 'px';
-  preview.style.top = topH + 'px';
-  preview.style.height = pvH + 'px';
-  const bottom = $('bottom');
-  bottom.style.top = (topH + pvH) + 'px';
-  const bH = H - topH - pvH;
-  const avail = bH - 40 - sBot;
-  $('controls').style.top = (40 + Math.max(0, (avail - 84) / 2)) + 'px';
+  const W = preview.clientWidth, H = preview.clientHeight;
+  if (!W || !H) return;
   const on = $('modeOn'), modes = $('modes');
-  modes.style.transform = `translateX(${W / 2 - (on.offsetLeft + on.offsetWidth / 2)}px)`;
+  modes.style.transform = `translateX(${window.innerWidth / 2 - (on.offsetLeft + on.offsetWidth / 2)}px)`;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  glCanvas.width = dbgCanvas.width = Math.round(W * dpr);
-  glCanvas.height = dbgCanvas.height = Math.round(pvH * dpr);
+  const cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+  if (glCanvas.width !== cw || glCanvas.height !== ch) {
+    glCanvas.width = dbgCanvas.width = cw;
+    glCanvas.height = dbgCanvas.height = ch;
+  }
   computeCrop();
 }
 window.addEventListener('resize', layout);
 window.addEventListener('orientationchange', () => setTimeout(layout, 200));
+if ('ResizeObserver' in window) new ResizeObserver(() => layout()).observe(preview);
+[100, 500, 1500].forEach(t => setTimeout(layout, t));
 
 // ======================= メッセージ =======================
 function showMsg(t) { const m = $('msg'); m.textContent = t; m.classList.remove('hidden'); }
@@ -989,10 +1171,18 @@ async function startCamera() {
     return;
   }
   hideMsg();
+  lastFrameAt = performance.now();
   video.srcObject = stream;
   try { await video.play(); } catch (e) {}
   startLoop();
 }
+// 見張り：表示中なのに映像が1.5秒以上止まっていたらカメラを起動し直す（ホーム画面から戻った時など）
+let lastFrameAt = 0, lastRestartAt = 0;
+setInterval(() => {
+  if (document.visibilityState !== 'visible' || settingsOpen() || !stream) return;
+  const now = performance.now();
+  if (now - lastFrameAt > 1500 && now - lastRestartAt > 4000) { lastRestartAt = now; startCamera(); }
+}, 500);
 function ensureCamera() {
   const t = stream && stream.getVideoTracks()[0];
   if (!t || t.readyState !== 'live') startCamera();
@@ -1033,6 +1223,7 @@ function setupSizes() {
 
 function processFrame(now) {
   if (video.readyState < 2 || !video.videoWidth) return;
+  lastFrameAt = now;
   if (video.videoWidth !== lastVW || video.videoHeight !== lastVH) setupSizes();
   if (lastT) fps = fps * 0.9 + (1000 / Math.max(1, now - lastT)) * 0.1;
   lastT = now;
@@ -1049,7 +1240,8 @@ function processFrame(now) {
   tracker.update(det, pw, ph, now);
   run.streak = det ? run.streak + 1 : 0;
 
-  if (!run.visibleAt && (run.streak >= CFG.bootNeedFrames || now - run.bootStart > CFG.bootMaxMs)) run.visibleAt = now;
+  const bootMax = settings.waitCard ? CFG.waitCardMs : CFG.bootMaxMs;
+  if (!run.visibleAt && (run.streak >= CFG.bootNeedFrames || now - run.bootStart > bootMax)) run.visibleAt = now;
   if (run.visibleAt && !run.countStart && (!settings.fromDetect || tracker.pts)) run.countStart = now;
   if (run.countStart && !run.switched && now - run.countStart >= settings.seconds * 1000) run.switched = true;
 
@@ -1196,6 +1388,7 @@ function openSettings() {
   draft = Object.assign({}, settings);
   showSec();
   $('optDetect').checked = draft.fromDetect;
+  $('optWait').checked = draft.waitCard;
   $('optMirror').checked = draft.mirror;
   $('optDebug').checked = draft.debug;
   settingsEl.classList.remove('hidden');
@@ -1207,6 +1400,7 @@ $('plus').addEventListener('click', () => setSec(draft.seconds + 0.5));
 secRange.addEventListener('input', () => setSec(parseFloat(secRange.value)));
 $('startBtn').addEventListener('click', () => {
   draft.fromDetect = $('optDetect').checked;
+  draft.waitCard = $('optWait').checked;
   draft.mirror = $('optMirror').checked;
   draft.debug = $('optDebug').checked;
   settings = Object.assign({}, draft);
@@ -1219,7 +1413,7 @@ $('cancelBtn').addEventListener('click', closeSettings);
 
 // ======================= 起動 =======================
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { resetRun(); ensureCamera(); requestWakeLock(); }
+  if (document.visibilityState === 'visible') { lastFrameAt = performance.now(); resetRun(); ensureCamera(); requestWakeLock(); layout(); }
 });
 window.addEventListener('pageshow', e => { if (e.persisted) { resetRun(); ensureCamera(); } });
 
