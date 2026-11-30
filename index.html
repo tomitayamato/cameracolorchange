@@ -1,0 +1,1219 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="カメラ">
+<meta name="theme-color" content="#000000">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>カメラ</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
+    color: #fff; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
+  }
+  #app { position: fixed; inset: 0; }
+  #safe { position: absolute; visibility: hidden; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  #top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 20px 12px; }
+  #top svg { display: block; opacity: .95; }
+  #preview { position: absolute; left: 0; right: 0; overflow: hidden; background: #000; }
+  #preview canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  #flash { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .12s; }
+  #flash.on { opacity: 1; transition: none; }
+  #bottom { position: absolute; left: 0; right: 0; bottom: 0; overflow: hidden; }
+  #modesWrap { position: absolute; left: 0; right: 0; top: 14px; height: 20px; overflow: hidden; }
+  #modes { position: absolute; left: 0; top: 0; display: flex; gap: 24px; white-space: nowrap; font-size: 13px; font-weight: 600; letter-spacing: .6px; color: rgba(255,255,255,.92); }
+  #modes .on { color: #ffd60a; }
+  #controls { position: absolute; left: 0; right: 0; height: 84px; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; }
+  #thumb { width: 48px; height: 48px; border-radius: 9px; background: #1c1c1e; border: 1.5px solid rgba(255,255,255,.18); }
+  #shutter { width: 78px; height: 78px; border-radius: 50%; border: 4px solid #fff; display: flex; align-items: center; justify-content: center; }
+  #shutter > div { width: 64px; height: 64px; border-radius: 50%; background: #fff; transition: transform .1s; }
+  #shutter.down > div { transform: scale(.9); }
+  #flip { width: 48px; height: 48px; border-radius: 50%; background: rgba(255,255,255,.13); display: flex; align-items: center; justify-content: center; }
+  #video { position: absolute; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+  #msg { position: absolute; left: 24px; right: 24px; top: 40%; text-align: center; font-size: 15px; line-height: 1.6; color: #ddd; white-space: pre-line; }
+  .hidden { display: none !important; }
+
+  /* settings */
+  #settings { position: absolute; inset: 0; background: #000; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch;
+    padding: calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 24px); }
+  #settings h1 { font-size: 30px; font-weight: 700; margin: 8px 4px 18px; }
+  .group { background: #1c1c1e; border-radius: 12px; margin-bottom: 22px; overflow: hidden; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 16px; font-size: 16px; min-height: 50px; }
+  .row + .row { border-top: .5px solid #38383a; }
+  .row.col { flex-direction: column; align-items: stretch; }
+  .label { font-size: 16px; }
+  .stepper { display: flex; align-items: center; justify-content: space-between; margin: 10px 0 6px; }
+  .stepper button { width: 64px; height: 44px; border-radius: 10px; border: 0; background: #2c2c2e; color: #fff; font-size: 26px; line-height: 1; }
+  .stepper button:active { background: #3a3a3c; }
+  #secVal { font-size: 40px; font-weight: 300; font-variant-numeric: tabular-nums; }
+  #secVal span { font-size: 18px; margin-left: 4px; color: #aaa; }
+  input[type=range] { width: 100%; margin: 6px 0 2px; accent-color: #0a84ff; }
+  .sw { -webkit-appearance: none; appearance: none; width: 51px; height: 31px; border-radius: 16px; background: #39393d; position: relative; transition: background .2s; flex: none; margin: 0; outline: none; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 2px 4px rgba(0,0,0,.3); }
+  .sw:checked { background: #34c759; }
+  .sw:checked::after { transform: translateX(20px); }
+  .btn { display: block; width: 100%; border: 0; border-radius: 12px; padding: 15px; font-size: 17px; font-weight: 600; margin-bottom: 10px; }
+  .btn.primary { background: #0a84ff; color: #fff; }
+  .btn.secondary { background: #1c1c1e; color: #0a84ff; }
+  .note { color: #8e8e93; font-size: 13px; line-height: 1.6; margin: 16px 4px 0; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="safe"></div>
+  <div id="top">
+    <svg viewBox="0 0 24 24" width="22" height="22"><path d="M13.2 2.5 5 13.6h6.3l-1 7.9 8.2-11.1h-6.3z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    <svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 14.5l6-5.5 6 5.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <svg viewBox="0 0 24 24" width="24" height="24"><circle cx="12" cy="12" r="10" fill="none" stroke="#fff" stroke-width="1.3" stroke-dasharray="1.4 2.2"/><circle cx="12" cy="12" r="6.3" fill="none" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="12" r="2.6" fill="#fff"/></svg>
+  </div>
+  <div id="preview">
+    <canvas id="gl"></canvas>
+    <canvas id="dbg"></canvas>
+    <div id="flash"></div>
+  </div>
+  <div id="bottom">
+    <div id="modesWrap"><div id="modes"><span>タイムラプス</span><span>スロー</span><span>ビデオ</span><span class="on" id="modeOn">写真</span><span>ポートレート</span><span>パノラマ</span></div></div>
+    <div id="controls">
+      <div id="thumb"></div>
+      <div id="shutter"><div></div></div>
+      <div id="flip"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 0 1-13 5.1"/><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1"/><path d="M17.8 3.2v3.9h-3.9"/><path d="M6.2 20.8v-3.9h3.9"/></svg></div>
+    </div>
+  </div>
+  <video id="video" playsinline webkit-playsinline muted autoplay></video>
+  <div id="msg" class="hidden"></div>
+
+  <div id="settings" class="hidden">
+    <h1>設定</h1>
+    <div class="group">
+      <div class="row col">
+        <div class="label">切り替えまでの秒数</div>
+        <div class="stepper">
+          <button id="minus" type="button">−</button>
+          <div id="secVal">5.0<span>秒</span></div>
+          <button id="plus" type="button">＋</button>
+        </div>
+        <input type="range" id="secRange" min="0.5" max="30" step="0.5" value="5">
+      </div>
+    </div>
+    <div class="group">
+      <label class="row"><span>カードを認識してから数える</span><input type="checkbox" id="optDetect" class="sw"></label>
+      <label class="row"><span>左右反転表示（インカメラ標準）</span><input type="checkbox" id="optMirror" class="sw"></label>
+      <label class="row"><span>認識枠を表示（練習用）</span><input type="checkbox" id="optDebug" class="sw"></label>
+    </div>
+    <button id="startBtn" class="btn primary" type="button">保存してスタート</button>
+    <button id="cancelBtn" class="btn secondary" type="button">キャンセル</button>
+    <p class="note">画面のどこかを2秒長押しすると、この設定画面が開きます。<br>「保存してスタート」を押すとカメラが立ち上がり直し、映像が出てから設定した秒数が経つと、ハートの2が本物のカードの映像に戻ります。</p>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+// ==== CORE START ====
+// ======================= 調整用パラメータ =======================
+const CFG = {
+  procW: 240,            // 認識に使う解像度（横幅px）。上げると精度↑・負荷↑
+  cardW: 63, cardH: 88, cardR: 3.2,   // トランプのサイズ(mm)・角の丸み
+  expand: 1.02,          // 偽カードを本物より少し大きく描く倍率（はみ出し防止）
+  lineOffset: 0.7,       // 輪郭線を外側へずらす量（認識解像度のpx）
+  holdFrames: 8,         // 一瞬見失っても偽カードを保持するフレーム数
+  bootMaxMs: 1500,       // 起動時、カードが見つからなくても映像を出すまでの最大待ち時間
+  bootNeedFrames: 2,     // 起動時、この回数連続で認識できたら映像を出す
+  minScore: 0.62,        // カードとみなすスコアの下限
+  euro: { minCutoff: 1.2, beta: 20, dCutoff: 1.0 },  // 揺れ止めフィルタ
+  texBias: 0.8,          // 偽カードのぼかし具合（大きいほど柔らかい）
+  grain: 0.022,          // 偽カードに足すノイズ量
+};
+const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false };
+const STORE_KEY = 'cardcam.settings.v1';
+const ASPECT = CFG.cardW / CFG.cardH;
+
+// ======================= 設定の保存 =======================
+let settings = Object.assign({}, DEFAULTS);
+try { const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); if (s) settings = Object.assign(settings, s); } catch (e) {}
+if (/[?&]debug=1/.test(location.search)) settings.debug = true;
+function saveSettings() { try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (e) {} }
+
+// ======================= 数学ユーティリティ =======================
+function solve8(A, b) {
+  const n = 8, M = A.map((r, i) => r.concat([b[i]]));
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    if (Math.abs(M[p][c]) < 1e-12) return null;
+    if (p !== c) { const t = M[p]; M[p] = M[c]; M[c] = t; }
+    const pv = M[c][c];
+    for (let k = c; k <= n; k++) M[c][k] /= pv;
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = M[r][c]; if (!f) continue;
+      for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+    }
+  }
+  return M.map(r => r[n]);
+}
+// src[i] -> dst[i] の射影変換（3x3, 行優先）
+function homography(src, dst) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const x = src[i][0], y = src[i][1], X = dst[i][0], Y = dst[i][1];
+    A.push([x, y, 1, 0, 0, 0, -x * X, -y * X]); b.push(X);
+    A.push([0, 0, 0, x, y, 1, -x * Y, -y * Y]); b.push(Y);
+  }
+  const h = solve8(A, b);
+  return h ? [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1] : null;
+}
+function inv3(m) {
+  const a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5], g = m[6], h = m[7], i = m[8];
+  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (Math.abs(det) < 1e-15) return null;
+  const D = -(b * i - c * h), E = a * i - c * g, F = -(a * h - b * g);
+  const G = b * f - c * e, H = -(a * f - c * d), I = a * e - b * d;
+  return [A / det, D / det, G / det, B / det, E / det, H / det, C / det, F / det, I / det];
+}
+function applyH(m, x, y) {
+  const w = m[6] * x + m[7] * y + m[8];
+  return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w];
+}
+function polyArea(p) {
+  let s = 0;
+  for (let i = 0, n = p.length; i < n; i++) { const a = p[i], b = p[(i + 1) % n]; s += a[0] * b[1] - b[0] * a[1]; }
+  return s / 2;
+}
+function clipRect(poly, w, h) {
+  const edges = [
+    [p => p[0] >= 0, (a, b) => { const t = (0 - a[0]) / (b[0] - a[0]); return [0, a[1] + t * (b[1] - a[1])]; }],
+    [p => p[0] <= w, (a, b) => { const t = (w - a[0]) / (b[0] - a[0]); return [w, a[1] + t * (b[1] - a[1])]; }],
+    [p => p[1] >= 0, (a, b) => { const t = (0 - a[1]) / (b[1] - a[1]); return [a[0] + t * (b[0] - a[0]), 0]; }],
+    [p => p[1] <= h, (a, b) => { const t = (h - a[1]) / (b[1] - a[1]); return [a[0] + t * (b[0] - a[0]), h]; }],
+  ];
+  let out = poly;
+  for (const [inside, inter] of edges) {
+    const src = out; out = [];
+    for (let i = 0; i < src.length; i++) {
+      const cur = src[i], prev = src[(i + src.length - 1) % src.length];
+      const ci = inside(cur), pi = inside(prev);
+      if (ci) { if (!pi) out.push(inter(prev, cur)); out.push(cur); }
+      else if (pi) out.push(inter(prev, cur));
+    }
+    if (!out.length) return out;
+  }
+  return out;
+}
+function convexHull(P) {
+  const pts = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (pts.length < 3) return pts;
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  lo.pop(); up.pop();
+  return lo.concat(up);
+}
+function fitLine(xs, ys, n) {
+  let mx = 0, my = 0;
+  for (let k = 0; k < n; k++) { mx += xs[k]; my += ys[k]; }
+  mx /= n; my /= n;
+  let sxx = 0, sxy = 0, syy = 0;
+  for (let k = 0; k < n; k++) { const dx = xs[k] - mx, dy = ys[k] - my; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
+  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  const nx = -Math.sin(th), ny = Math.cos(th);
+  return { nx, ny, c: nx * mx + ny * my };
+}
+function intersect(l1, l2) {
+  const det = l1.nx * l2.ny - l1.ny * l2.nx;
+  if (Math.abs(det) < 0.15) return null;
+  return [(l1.c * l2.ny - l1.ny * l2.c) / det, (l1.nx * l2.c - l1.c * l2.nx) / det];
+}
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const centroid = q => [(q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4];
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+const UNIT = [[0, 0], [1, 0], [1, 1], [0, 1]];
+
+// カードの白い縁を調べる位置（カード座標 u,v）。左上・右下のインデックスは避ける
+const BAND = [];
+for (let k = 0; k < 10; k++) {
+  const t = k / 9;
+  BAND.push([0.05, 0.36 + t * 0.56]);
+  BAND.push([0.95, 0.08 + t * 0.56]);
+  BAND.push([0.22 + t * 0.56, 0.035]);
+  BAND.push([0.22 + t * 0.56, 0.965]);
+}
+
+const CENTER = [];
+for (let a = 0; a < 5; a++) for (let b = 0; b < 6; b++) CENTER.push([0.3 + a * 0.1, 0.25 + b * 0.1]);
+
+// ======================= カード検出 =======================
+class Detector {
+  resize(w, h) {
+    this.w = w; this.h = h;
+    const N = w * h;
+    this.Y = new Uint8Array(N); this.C = new Uint8Array(N); this.S = new Uint8Array(N);
+    this.G = new Uint8Array(N); this.M = new Uint8Array(N);
+    this.L = new Int32Array(N); this.P = new Int32Array(N + 2); this.area = new Int32Array(N + 2); this.cmap = new Int32Array(N + 2);
+    this.occ = new Uint8Array(N); this.tmp = new Uint8Array(N); this.queue = new Int32Array(N);
+    this.member = new Uint8Array(N + 2);
+    this.tmp2 = new Uint8Array(N);
+    this.Wt = 0; this.tints = null; this.miss = 0;
+  }
+
+  prepare(d) {
+    const { w, h, Y, C, S, G } = this, N = w * h;
+    this.rgba = d;
+    for (let i = 0, p = 0; i < N; i++, p += 4) {
+      const r = d[p], g = d[p + 1], b = d[p + 2];
+      let mx = r > g ? r : g; if (b > mx) mx = b;
+      let mn = r < g ? r : g; if (b < mn) mn = b;
+      const y = (77 * r + 150 * g + 29 * b) >> 8;
+      const ch = mx - mn;
+      Y[i] = y;
+      C[i] = (y > 30 && ch <= 0.3 * mx + 4) ? 1 : 0;   // 白〜灰色っぽい（彩度が低い）
+      let s = 0;                                         // 肌色っぽい
+      if (r === mx && r > 45 && ch > 0.12 * mx && ch < 0.66 * mx && g >= b) {
+        const hue = 60 * (g - b) / ch;
+        if (hue > 2 && hue < 38) s = 1;
+      }
+      S[i] = s;
+    }
+    for (let y = 1; y < h - 1; y++) {
+      let i = y * w + 1;
+      for (let x = 1; x < w - 1; x++, i++) {
+        let gx = Y[i + 1] - Y[i - 1]; if (gx < 0) gx = -gx;
+        let gy = Y[i + w] - Y[i - w]; if (gy < 0) gy = -gy;
+        G[i] = gx > gy ? gx : gy;
+      }
+    }
+    const gh = new Uint32Array(256); let gn = 0;
+    for (let i = 0; i < N; i += 3) if (C[i]) { gh[G[i]]++; gn++; }
+    let med = 4;
+    if (gn > 50) { let acc = 0; for (let v = 0; v < 256; v++) { acc += gh[v]; if (acc >= gn / 2) { med = v; break; } } }
+    this.Gth = clamp(Math.round(med * 2.2 + 5), 8, 36);
+    const yh = new Uint32Array(256); let yn = 0;
+    for (let i = 0; i < N; i += 2) if (C[i] && G[i] < this.Gth) { yh[Y[i]]++; yn++; }
+    this.yh = yh; this.yn = yn;
+  }
+
+  pct(p) {
+    if (this.yn < 50) return 128;
+    let acc = 0; const target = this.yn * p;
+    for (let v = 0; v < 256; v++) { acc += this.yh[v]; if (acc >= target) return v; }
+    return 255;
+  }
+
+  thresholds(useTracked) {
+    let ts = (useTracked && this.Wt) ? [this.Wt * 0.8, this.Wt * 0.64] : [this.pct(0.25), this.pct(0.5), this.pct(0.75)];
+    ts = ts.map(t => clamp(Math.round(t), 45, 235)).sort((a, b) => b - a);
+    const out = [];
+    for (const t of ts) if (!out.length || Math.abs(out[out.length - 1] - t) >= 8) out.push(t);
+    return out;
+  }
+
+  components(minA) {
+    const { w, h, M, L, P } = this, N = w * h;
+    let next = 1;
+    const find = x => { while (P[x] !== x) { P[x] = P[P[x]]; x = P[x]; } return x; };
+    for (let y = 0, i = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, i++) {
+        if (!M[i]) { L[i] = 0; continue; }
+        const up = y > 0 ? L[i - w] : 0, lf = x > 0 ? L[i - 1] : 0;
+        if (up && lf) {
+          const a = find(up), b = find(lf);
+          if (a !== b) { if (a < b) P[b] = a; else P[a] = b; }
+          L[i] = a < b ? a : b;
+        } else if (up) L[i] = up;
+        else if (lf) L[i] = lf;
+        else { L[i] = next; P[next] = next; next++; }
+      }
+    }
+    const area = this.area; area.fill(0, 0, next);
+    for (let i = 0; i < N; i++) if (L[i]) { const r = find(L[i]); L[i] = r; area[r]++; }
+    const cm = this.cmap, big = [];
+    for (let r = 1; r < next; r++) { cm[r] = -1; if (P[r] === r && area[r] >= minA) big.push(r); }
+    big.sort((a, b) => area[b] - area[a]);
+    if (big.length > 10) big.length = 10;
+    const K = big.length;
+    if (!K) return [];
+    big.forEach((r, k) => { cm[r] = k; });
+    const rmin = new Int16Array(K * h).fill(32767), rmax = new Int16Array(K * h).fill(-1);
+    const bb = big.map(() => ({ x0: w, y0: h, x1: -1, y1: -1 }));
+    for (let y = 0, i = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, i++) {
+        const l = L[i]; if (!l) continue;
+        const k = cm[l]; if (k < 0) continue;
+        const o = k * h + y;
+        if (x < rmin[o]) rmin[o] = x;
+        if (x > rmax[o]) rmax[o] = x;
+        const b = bb[k];
+        if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y;
+      }
+    }
+    return big.map((r, k) => {
+      const pts = [], b = bb[k];
+      for (let y = b.y0; y <= b.y1; y++) {
+        const o = k * h + y; if (rmax[o] < 0) continue;
+        const x0 = rmin[o], x1 = rmax[o] + 1;
+        pts.push([x0, y], [x0, y + 1], [x1, y], [x1, y + 1]);
+      }
+      return { root: r, area: area[r], bbox: b, hull: convexHull(pts) };
+    });
+  }
+
+  // 凸包から四角形（4辺の直線）を当てはめる。1辺だけ画面外の場合は縦横比から補う
+  fitQuad(hull, prev) {
+    const { w, h } = this, n = hull.length;
+    let bi = 0, bj = 0, bd = -1;
+    for (let i = 0; i < n; i++) {
+      const a = hull[i];
+      for (let j = i + 1; j < n; j++) {
+        const dx = hull[j][0] - a[0], dy = hull[j][1] - a[1], d = dx * dx + dy * dy;
+        if (d > bd) { bd = d; bi = i; bj = j; }
+      }
+    }
+    const A = hull[bi], Cc = hull[bj], ax = Cc[0] - A[0], ay = Cc[1] - A[1];
+    let kp = -1, vp = 0, kn = -1, vn = 0;
+    for (let k = 0; k < n; k++) {
+      const cr = ax * (hull[k][1] - A[1]) - ay * (hull[k][0] - A[0]);
+      if (cr > vp) { vp = cr; kp = k; }
+      if (cr < vn) { vn = cr; kn = k; }
+    }
+    if (kp < 0 || kn < 0) return null;
+    const idx = [bi, bj, kp, kn].sort((a, b) => a - b);
+    if (idx[0] === idx[1] || idx[1] === idx[2] || idx[2] === idx[3]) return null;
+    const R = idx.map(k => hull[k]);
+    const diag = Math.sqrt(bd);
+    const segs = R.map((p, k) => {
+      const q = R[(k + 1) % 4], dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy) || 1;
+      return { px: p[0], py: p[1], dx: dx / L, dy: dy / L, L };
+    });
+    const ex = [[], [], [], []], ey = [[], [], [], []], et = [[], [], [], []];
+    const tol = Math.max(2, 0.05 * diag);
+    for (let k = 0; k < n; k++) {
+      const p = hull[k], q = hull[(k + 1) % n];
+      const steps = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1])));
+      for (let s = 0; s < steps; s++) {
+        const x = p[0] + (q[0] - p[0]) * s / steps, y = p[1] + (q[1] - p[1]) * s / steps;
+        if (x <= 1 || y <= 1 || x >= w - 1 || y >= h - 1) continue;   // 画面端は無視
+        let be = -1, bdist = 1e9, bt = 0;
+        for (let e = 0; e < 4; e++) {
+          const sg = segs[e], rx = x - sg.px, ry = y - sg.py;
+          const t = rx * sg.dx + ry * sg.dy;
+          const pd = Math.abs(rx * sg.dy - ry * sg.dx);
+          const dd = pd + (t < 0 ? -t : (t > sg.L ? t - sg.L : 0));
+          if (dd < bdist) { bdist = dd; be = e; bt = t / sg.L; }
+        }
+        if (bdist > tol || bt < 0.1 || bt > 0.9) continue;
+        ex[be].push(x); ey[be].push(y); et[be].push(bt);
+      }
+    }
+    const cx = (R[0][0] + R[1][0] + R[2][0] + R[3][0]) / 4, cy = (R[0][1] + R[1][1] + R[2][1] + R[3][1]) / 4;
+    const lines = []; let missing = -1, nMissing = 0;
+    for (let e = 0; e < 4; e++) {
+      const xs = ex[e], ys = ey[e], ts = et[e], m = xs.length;
+      let tmin = 1, tmax = 0;
+      for (const t of ts) { if (t < tmin) tmin = t; if (t > tmax) tmax = t; }
+      if (m < 6 || tmax - tmin < 0.3) { lines.push(null); missing = e; nMissing++; continue; }
+      let L = fitLine(xs, ys, m);
+      let cxs = xs, cys = ys;
+      for (let it = 0; it < 2; it++) {
+        const res = new Float32Array(cxs.length); let ss = 0;
+        for (let k = 0; k < cxs.length; k++) { const r = Math.abs(L.nx * cxs[k] + L.ny * cys[k] - L.c); res[k] = r; ss += r * r; }
+        const lim = Math.max(0.75, 2.2 * Math.sqrt(ss / cxs.length));
+        const nx = [], ny = [];
+        for (let k = 0; k < cxs.length; k++) if (res[k] <= lim) { nx.push(cxs[k]); ny.push(cys[k]); }
+        if (nx.length < 6) break;
+        L = fitLine(nx, ny, nx.length); cxs = nx; cys = ny;
+      }
+      if (L.nx * cx + L.ny * cy - L.c > 0) { L.nx = -L.nx; L.ny = -L.ny; L.c = -L.c; }
+      L.c += CFG.lineOffset;
+      lines.push(L);
+    }
+    if (nMissing > 1) return null;
+    const P = [null, null, null, null];
+    for (let k = 0; k < 4; k++) { const l1 = lines[(k + 3) % 4], l2 = lines[k]; if (l1 && l2) P[k] = intersect(l1, l2); }
+    if (nMissing === 0) {
+      for (let k = 0; k < 4; k++) if (!P[k] || dist(P[k], R[k]) > 0.25 * diag) return { pts: R, missing: -1 };
+      return { pts: P, missing: -1 };
+    }
+    const m = missing, k1 = (m + 1) % 4, k2 = (m + 2) % 4, k3 = (m + 3) % 4;
+    const A2 = P[k2], A3 = P[k3];
+    if (!A2 || !A3) return null;
+    const Lop = dist(A2, A3);
+    const l1 = lines[k1], l3 = lines[k3];
+    let d1x = l1.ny, d1y = -l1.nx;
+    if (d1x * (R[k1][0] - A2[0]) + d1y * (R[k1][1] - A2[1]) < 0) { d1x = -d1x; d1y = -d1y; }
+    let d3x = l3.ny, d3y = -l3.nx;
+    if (d3x * (R[m][0] - A3[0]) + d3y * (R[m][1] - A3[1]) < 0) { d3x = -d3x; d3y = -d3y; }
+    const ext = Math.max(dist(R[k1], A2), dist(R[m], A3));
+    let D = Lop / ASPECT;
+    const D2 = Lop * ASPECT;
+    if (D2 >= ext * 0.95 && prev) {
+      const ps = (dist(prev[0], prev[1]) + dist(prev[2], prev[3])) / 2, pl = (dist(prev[1], prev[2]) + dist(prev[3], prev[0])) / 2;
+      if (Math.abs(pl - Lop) < Math.abs(ps - Lop)) D = D2;
+    }
+    if (D < ext) D = ext;
+    P[k1] = [A2[0] + d1x * D, A2[1] + d1y * D];
+    P[m] = [A3[0] + d3x * D, A3[1] + d3y * D];
+    return { pts: P, missing: m };
+  }
+
+  evaluate(hull, T, prev) {
+    const { w, h, M, L, member } = this, N = w * h;
+    if (hull.length < 4) return null;
+    const hullArea = Math.abs(polyArea(hull));
+    if (hullArea < N * 0.01) return null;
+    const fq = this.fitQuad(hull, prev);
+    if (!fq) return null;
+    let q = fq.pts;
+    if (polyArea(q) < 0) q = [q[0], q[3], q[2], q[1]];
+    for (let k = 0; k < 4; k++) {
+      const a = q[(k + 3) % 4], b = q[k], c = q[(k + 1) % 4];
+      const ux = a[0] - b[0], uy = a[1] - b[1], vx = c[0] - b[0], vy = c[1] - b[1];
+      const cosv = (ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) + 1e-9);
+      if (cosv > 0.643 || cosv < -0.643) return null;          // 50°〜130°
+      if (vx * uy - vy * ux < 0) return null;                   // 凸でない
+    }
+    let e = [dist(q[0], q[1]), dist(q[1], q[2]), dist(q[2], q[3]), dist(q[3], q[0])];
+    if (e[0] + e[2] > e[1] + e[3]) { q = [q[1], q[2], q[3], q[0]]; e = [e[1], e[2], e[3], e[0]]; }
+    const r = (e[0] + e[2]) / (e[1] + e[3]);
+    if (r < 0.4 || r > 1.02) return null;
+    const qa = polyArea(q);
+    if (qa / N > 0.9 || qa / N < 0.015) return null;
+    const clipped = clipRect(q, w, h);
+    const ca = clipped.length >= 3 ? Math.abs(polyArea(clipped)) : 0;
+    if (ca < N * 0.01 || ca / qa < 0.45) return null;
+    const fit = hullArea / ca;
+    const sFit = 1 - Math.min(1, Math.abs(1 - fit) / 0.2);
+    const H = homography(UNIT, q);
+    if (!H) return null;
+    let tot = 0, wh = 0;
+    const sideT = [0, 0, 0, 0], sideW = [0, 0, 0, 0];
+    for (let k = 0; k < BAND.length; k++) {
+      const s = BAND[k];
+      const p = applyH(H, s[0], s[1]);
+      const xi = p[0] | 0, yi = p[1] | 0;
+      if (p[0] < 0 || p[1] < 0 || xi >= w || yi >= h) continue;
+      tot++; sideT[k & 3]++;
+      const i = yi * w + xi;
+      if (M[i] && member[L[i]]) { wh++; sideW[k & 3]++; }   // 候補自身の白い領域だけを数える
+    }
+    if (tot < 10) return null;
+    for (let k = 0; k < 4; k++) if (sideT[k] >= 3 && sideW[k] < sideT[k] * 0.45) return null;  // 見えている各辺に白い縁があること
+    const frac = wh / tot;
+    const sBand = clamp((frac - 0.35) / 0.45, 0, 1);
+    const sAsp = 1 - Math.min(1, Math.max(0, Math.abs(r - ASPECT) - 0.08) / 0.24);
+    const af = qa / N, sSize = af < 0.03 ? af / 0.03 : 1;
+    let sTemp = 0.5;
+    if (prev) {
+      const pc = centroid(prev), qc = centroid(q);
+      const pd = Math.hypot(prev[0][0] - prev[2][0], prev[0][1] - prev[2][1]) || 1;
+      sTemp = 1 - Math.min(1, dist(pc, qc) / pd / 0.5);
+    }
+    // 中身チェック：カードの中央には絵柄（白以外）があるはず。真っ白な四角（照明など）を除外
+    let ct = 0, cn = 0;
+    for (const s of CENTER) {
+      const p = applyH(H, s[0], s[1]);
+      const xi = p[0] | 0, yi = p[1] | 0;
+      if (p[0] < 0 || p[1] < 0 || xi >= w || yi >= h) continue;
+      ct++;
+      const i = yi * w + xi;
+      if (!(M[i] && member[L[i]])) cn++;
+    }
+    const content = ct ? cn / ct : 1;
+    let score = 0.35 * sFit + 0.25 * sBand + 0.2 * sAsp + 0.1 * sSize + 0.1 * sTemp;
+    if (content < 0.12) score *= 0.5;
+    return { corners: q, score, fit, frac, r, H, T, content, partial: fq.missing >= 0 };
+  }
+
+  detectAt(T, prev) {
+    const { w, h, Y, C, G, M } = this, N = w * h, Gth = this.Gth;
+    for (let i = 0; i < N; i++) M[i] = (C[i] && G[i] < Gth && Y[i] >= T) ? 1 : 0;
+    const comps = this.components(Math.max(40, N * 0.002));
+    if (!comps.length) return null;
+    let best = null;
+    const member = this.member;
+    const setMembers = set => { for (const c of comps) member[c.root] = set.has(c) ? 1 : 0; };
+    for (const seed of comps.slice(0, 4)) {
+      const used = new Set([seed]);
+      setMembers(used);
+      let hull = seed.hull, cur = this.evaluate(hull, T, prev), curScore = cur ? cur.score : 0;
+      for (let pass = 0; pass < 2; pass++) {
+        let changed = false;
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        for (const p of hull) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+        const mg = 0.6 * Math.max(x1 - x0, y1 - y0);
+        for (const c of comps) {
+          if (used.has(c)) continue;
+          const b = c.bbox;
+          if (b.x1 < x0 - mg || b.x0 > x1 + mg || b.y1 < y0 - mg || b.y0 > y1 + mg) continue;
+          const mh = convexHull(hull.concat(c.hull));
+          member[c.root] = 1;
+          const ev = this.evaluate(mh, T, prev);
+          if (ev && ev.score > curScore + 0.015) { hull = mh; cur = ev; curScore = ev.score; used.add(c); changed = true; }
+          else member[c.root] = 0;
+        }
+        if (!changed) break;
+      }
+      if (cur && (!best || cur.score > best.score)) best = cur;
+    }
+    return best;
+  }
+
+  measure(best, d) {
+    const { w, h, Y, C } = this;
+    const acc = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+    let sy = 0, sn = 0;
+    for (const s of BAND) {
+      const p = applyH(best.H, s[0], s[1]);
+      const xi = p[0] | 0, yi = p[1] | 0;
+      if (p[0] < 0 || p[1] < 0 || xi >= w || yi >= h) continue;
+      const i = yi * w + xi;
+      if (!(C[i] && Y[i] >= best.T)) continue;
+      const qd = (s[0] < 0.5 ? 0 : 1) + (s[1] < 0.5 ? 0 : 2), a = acc[qd];
+      a[0] += d[i * 4]; a[1] += d[i * 4 + 1]; a[2] += d[i * 4 + 2]; a[3]++;
+      sy += Y[i]; sn++;
+    }
+    if (sn < 5) return null;
+    const wt = sy / sn;
+    this.Wt = this.Wt ? this.Wt * 0.7 + wt * 0.3 : wt;
+    const all = [0, 0, 0];
+    for (const a of acc) { all[0] += a[0]; all[1] += a[1]; all[2] += a[2]; }
+    const tot = acc.reduce((s, a) => s + a[3], 0);
+    const mean = all.map(v => v / tot);
+    return acc.map(a => a[3] >= 3 ? [a[0] / a[3], a[1] / a[3], a[2] / a[3]] : mean.slice());
+  }
+
+  detect(d, prev) {
+    this.prepare(d);
+    const tracked = !!prev && this.Wt > 0;
+    let best = null;
+    for (const T of this.thresholds(tracked)) {
+      const r = this.detectAt(T, prev);
+      if (r && (!best || r.score > best.score)) best = r;
+    }
+    if (tracked && (!best || best.score < CFG.minScore)) {
+      for (const T of this.thresholds(false)) {
+        const r = this.detectAt(T, prev);
+        if (r && (!best || r.score > best.score)) best = r;
+      }
+    }
+    this.last = best;
+    if (!best || best.score < CFG.minScore) {
+      if (++this.miss > 15) this.Wt = 0;
+      return null;
+    }
+    this.miss = 0;
+    best.tints = this.measure(best, d);
+    return best;
+  }
+
+  // カードに重なっている指（カードの外から続いている肌色の部分）を探す
+  computeOcc(q) {
+    const { w, h, Y, C, S, occ, tmp, queue } = this, d = this.rgba;
+    occ.fill(0);
+    if (!d) return;
+    const H = homography(UNIT, q); if (!H) return;
+    const Hi = inv3(H); if (!Hi) return;
+    const cardWpx = (dist(q[0], q[1]) + dist(q[2], q[3])) / 2;
+    const pxPerMM = cardWpx / CFG.cardW;
+    const ringMM = 7, seedMM = 1.5, depthMM = 25;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const p of q) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+    const mg = ringMM * pxPerMM * 1.5 + 2;
+    x0 = Math.max(0, Math.floor(x0 - mg)); y0 = Math.max(0, Math.floor(y0 - mg));
+    x1 = Math.min(w - 1, Math.ceil(x1 + mg)); y1 = Math.min(h - 1, Math.ceil(y1 + mg));
+    if (x1 <= x0 || y1 <= y0) return;
+    const whiteT = (this.Wt || 200) * 0.8;
+    // 1) 候補（肌色）と種（カードの少し外側の肌色）を集める
+    let ns = 0; const sm = [0, 0, 0], sq = [0, 0, 0];
+    let qt = 0;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const i = y * w + x;
+        tmp[i] = 0;
+        if (!S[i] || (C[i] && Y[i] >= whiteT)) continue;
+        const p = applyH(Hi, x + 0.5, y + 0.5);
+        const u = p[0], v = p[1];
+        const du = u < 0 ? -u : (u > 1 ? u - 1 : 0), dv = v < 0 ? -v : (v > 1 ? v - 1 : 0);
+        const outMM = Math.max(du * CFG.cardW, dv * CFG.cardH);
+        if (outMM > ringMM) continue;
+        if (outMM === 0) {
+          const inMM = Math.min(u * CFG.cardW, (1 - u) * CFG.cardW, v * CFG.cardH, (1 - v) * CFG.cardH);
+          if (inMM > depthMM) continue;
+          tmp[i] = 1;
+        } else {
+          tmp[i] = 2;
+          if (outMM >= seedMM) {
+            queue[qt++] = i;
+            for (let c = 0; c < 3; c++) { const v2 = d[i * 4 + c]; sm[c] += v2; sq[c] += v2 * v2; }
+            ns++;
+          }
+        }
+      }
+    }
+    if (ns < 4) { this.clearTmp(x0, y0, x1, y1); return; }
+    // 2) 指の色（種の平均と広がり）に近い画素だけをたどる → 絵札の肌色の絵柄に漏れない
+    // 　さらに、隣の画素との色の段差が小さいときだけ進む（指と印刷の境目で止まる）
+    const mean = sm.map(v => v / ns), tol = sq.map((v, c) => 3 * (Math.sqrt(Math.max(0, v / ns - mean[c] * mean[c])) + 10));
+    const STEP = 10, EDGE = 16, W4 = w * 4;
+    const edge = j => {            // 2画素幅で見た色の変化（ぼけた境目も捉える）
+      const x = j % w, y = (j / w) | 0;
+      if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return 0;
+      const o = j * 4; let m = 0;
+      for (let c = 0; c < 3; c++) {
+        let gx = d[o + 4 + c] - d[o - 4 + c]; if (gx < 0) gx = -gx;
+        let gy = d[o + W4 + c] - d[o - W4 + c]; if (gy < 0) gy = -gy;
+        if (gx > m) m = gx; if (gy > m) m = gy;
+      }
+      return m;
+    };
+    const like = (j, i) => {
+      const o = j * 4, f = i * 4;
+      return Math.abs(d[o] - mean[0]) < tol[0] && Math.abs(d[o + 1] - mean[1]) < tol[1] && Math.abs(d[o + 2] - mean[2]) < tol[2] &&
+        Math.abs(d[o] - d[f]) < STEP && Math.abs(d[o + 1] - d[f + 1]) < STEP && Math.abs(d[o + 2] - d[f + 2]) < STEP &&
+        edge(j) < EDGE;
+    };
+    let qh = 0;
+    for (let k = 0; k < qt; k++) occ[queue[k]] = 255;
+    while (qh < qt) {
+      const i = queue[qh++], x = i % w, y = (i / w) | 0;
+      const nb = [x > x0 ? i - 1 : -1, x < x1 ? i + 1 : -1, y > y0 ? i - w : -1, y < y1 ? i + w : -1];
+      for (const j of nb) {
+        if (j < 0 || occ[j] || !tmp[j]) continue;
+        if (tmp[j] === 1 && !like(j, i)) continue;
+        occ[j] = 255; queue[qt++] = j;
+      }
+    }
+    // 3) 指の中の小さな穴（爪のハイライトなど）を埋める
+    tmp.fill(0, y0 * w, (y1 + 1) * w);
+    qt = 0; qh = 0;
+    const push = i => { if (!occ[i] && !tmp[i]) { tmp[i] = 1; queue[qt++] = i; } };
+    for (let x = x0; x <= x1; x++) { push(y0 * w + x); push(y1 * w + x); }
+    for (let y = y0; y <= y1; y++) { push(y * w + x0); push(y * w + x1); }
+    while (qh < qt) {
+      const i = queue[qh++], x = i % w, y = (i / w) | 0;
+      if (x > x0) push(i - 1); if (x < x1) push(i + 1); if (y > y0) push(i - w); if (y < y1) push(i + w);
+    }
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (!tmp[i]) occ[i] = 255; }
+    // 4) 指先の欠け（爪など）を閉じる：クロージングで埋まった画素のうち肌色系のものだけ足す
+    {
+      const A = this.tmp, B = this.tmp2, R = Math.max(4, Math.min(9, Math.round(pxPerMM * 4)));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) A[y * w + x] = occ[y * w + x] ? 1 : 0;
+      const pass = (src, dst, dil) => {
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+          const i = y * w + x;
+          const l = x > x0 ? src[i - 1] : (dil ? 0 : 0), r = x < x1 ? src[i + 1] : 0;
+          const u = y > y0 ? src[i - w] : 0, dn = y < y1 ? src[i + w] : 0;
+          dst[i] = dil ? (src[i] | l | r | u | dn) : (src[i] & l & r & u & dn);
+        }
+      };
+      let src = A, dst = B;
+      for (let k = 0; k < R; k++) { pass(src, dst, true); const t = src; src = dst; dst = t; }
+      for (let k = 0; k < R; k++) { pass(src, dst, false); const t = src; src = dst; dst = t; }
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (src[i] && !occ[i] && S[i]) occ[i] = 255; }
+      B.fill(0, y0 * w, (y1 + 1) * w);
+    }
+    // 5) 1px 太らせる
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) tmp[y * w + x] = occ[y * w + x];
+    for (let y = Math.max(1, y0); y <= Math.min(h - 2, y1); y++) {
+      for (let x = Math.max(1, x0); x <= Math.min(w - 2, x1); x++) {
+        const i = y * w + x;
+        if (!tmp[i] && (tmp[i - 1] || tmp[i + 1] || tmp[i - w] || tmp[i + w])) occ[i] = 255;
+      }
+    }
+    this.clearTmp(x0, y0, x1, y1);
+  }
+  clearTmp(x0, y0, x1, y1) { this.tmp.fill(0, y0 * this.w, (y1 + 1) * this.w); }
+}
+
+// ======================= 揺れ止め（One Euro Filter） =======================
+class OneEuro {
+  constructor(o) { this.o = o; this.x = null; this.dx = 0; this.t = 0; }
+  static a(dt, fc) { const tau = 1 / (2 * Math.PI * fc); return 1 / (1 + tau / dt); }
+  filter(x, t) {
+    if (this.x === null) { this.x = x; this.t = t; return x; }
+    const dt = Math.max(0.001, (t - this.t) / 1000); this.t = t;
+    const dx = (x - this.x) / dt;
+    this.dx += OneEuro.a(dt, this.o.dCutoff) * (dx - this.dx);
+    const fc = this.o.minCutoff + this.o.beta * Math.abs(this.dx);
+    this.x += OneEuro.a(dt, fc) * (x - this.x);
+    return this.x;
+  }
+}
+const sqd = (a, b) => { let s = 0; for (let k = 0; k < 4; k++) { const dx = a[k][0] - b[k][0], dy = a[k][1] - b[k][1]; s += dx * dx + dy * dy; } return s; };
+
+class Tracker {
+  constructor() { this.reset(); }
+  reset() { this.pts = null; this.f = null; this.lost = 0; this.tints = null; }
+  update(det, w, h, t) {
+    if (!det) {
+      if (this.pts && ++this.lost > CFG.holdFrames) this.reset();
+      return;
+    }
+    let c = det.corners.map(p => [p[0] / w, p[1] / h]);
+    let tints = det.tints;
+    if (this.pts) {
+      const alt = [c[2], c[3], c[0], c[1]];
+      if (sqd(alt, this.pts) < sqd(c, this.pts)) { c = alt; if (tints) tints = [tints[3], tints[2], tints[1], tints[0]]; }
+      if (dist(centroid(c), centroid(this.pts)) > 0.25) this.f = null;
+    }
+    if (!this.f) this.f = Array.from({ length: 8 }, () => new OneEuro(CFG.euro));
+    this.pts = c.map((p, k) => [this.f[k * 2].filter(p[0], t), this.f[k * 2 + 1].filter(p[1], t)]);
+    this.lost = 0;
+    if (tints) {
+      if (!this.tints) this.tints = tints.map(a => a.slice());
+      else for (let qd = 0; qd < 4; qd++) for (let ch = 0; ch < 3; ch++) this.tints[qd][ch] += (tints[qd][ch] - this.tints[qd][ch]) * 0.35;
+    }
+  }
+  expanded() {
+    if (!this.pts) return null;
+    const c = centroid(this.pts), s = CFG.expand;
+    return this.pts.map(p => [c[0] + (p[0] - c[0]) * s, c[1] + (p[1] - c[1]) * s]);
+  }
+}
+
+// ==== CORE END ====
+// ======================= ハートの2を描く =======================
+function heart(ctx, cx, cy, w, h, flip) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (flip) ctx.rotate(Math.PI);
+  ctx.scale(w / 100, h / 100);
+  ctx.beginPath();
+  ctx.moveTo(0, -27);
+  ctx.bezierCurveTo(-5, -45, -22, -52, -36, -48);
+  ctx.bezierCurveTo(-50, -44, -54, -26, -48, -10);
+  ctx.bezierCurveTo(-40, 10, -16, 26, 0, 50);
+  ctx.bezierCurveTo(16, 26, 40, 10, 48, -10);
+  ctx.bezierCurveTo(54, -26, 50, -44, 36, -48);
+  ctx.bezierCurveTo(22, -52, 5, -45, 0, -27);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+function makeCardCanvas() {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 1024;              // 2のべき乗（ミップマップ用）。mm単位で描いて伸縮
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.scale(cv.width / CFG.cardW, cv.height / CFG.cardH);
+  const red = '#cc1f33';
+  ctx.fillStyle = red;
+  const index = () => {
+    ctx.save();
+    ctx.translate(5.1, 11.0);
+    ctx.scale(0.8, 1);
+    ctx.font = 'bold 10.2px "Times New Roman", Times, Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText('2', 0, 0);
+    ctx.restore();
+    heart(ctx, 5.1, 14.6, 4.6, 4.4, false);
+  };
+  index();
+  ctx.save(); ctx.translate(CFG.cardW, CFG.cardH); ctx.rotate(Math.PI); index(); ctx.restore();
+  heart(ctx, CFG.cardW / 2, 20.5, 15.5, 14.5, false);
+  heart(ctx, CFG.cardW / 2, CFG.cardH - 20.5, 15.5, 14.5, true);
+  return cv;
+}
+
+// ======================= WebGL 描画 =======================
+const VS = `attribute vec2 aPos; varying vec2 vUv;
+void main(){ vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); gl_Position = vec4(aPos, 0.0, 1.0); }`;
+const FS = `precision highp float;
+varying vec2 vUv;
+uniform sampler2D uVideo, uCard, uOcc;
+uniform mat3 uHinv;
+uniform vec4 uCrop;
+uniform float uMirror, uActive, uVisible, uFeather, uTime, uBias, uGrain;
+uniform vec3 uT0, uT1, uT2, uT3;
+float sdRound(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + vec2(r); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main(){
+  vec2 s = vUv;
+  if (uMirror > 0.5) s.x = 1.0 - s.x;
+  vec2 vuv = uCrop.xy + s * uCrop.zw;
+  vec3 col = texture2D(uVideo, vuv).rgb;
+  if (uActive > 0.0) {
+    vec3 p = uHinv * vec3(vuv, 1.0);
+    if (p.z > 0.0) {
+      vec2 c = p.xy / p.z;
+      vec2 mm = c * vec2(${CFG.cardW.toFixed(1)}, ${CFG.cardH.toFixed(1)});
+      float d = sdRound(mm - vec2(${(CFG.cardW / 2).toFixed(2)}, ${(CFG.cardH / 2).toFixed(2)}), vec2(${(CFG.cardW / 2).toFixed(2)}, ${(CFG.cardH / 2).toFixed(2)}), ${CFG.cardR.toFixed(2)});
+      float a = clamp(0.5 - d / uFeather, 0.0, 1.0);
+      if (a > 0.0) {
+        vec2 cc = clamp(c, 0.0, 1.0);
+        vec3 t = mix(mix(uT0, uT1, cc.x), mix(uT2, uT3, cc.x), cc.y);
+        vec3 card = texture2D(uCard, cc, uBias).rgb * t;
+        card += (hash(gl_FragCoord.xy + fract(uTime) * 97.3) - 0.5) * uGrain;
+        float o = texture2D(uOcc, vuv).r;
+        col = mix(col, card, a * (1.0 - o) * uActive);
+      }
+    }
+  }
+  gl_FragColor = vec4(col * uVisible, 1.0);
+}`;
+
+const $ = id => document.getElementById(id);
+const video = $('video'), glCanvas = $('gl'), dbgCanvas = $('dbg'), preview = $('preview');
+const dctx = dbgCanvas.getContext('2d');
+const gl = glCanvas.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: false });
+let prog, U = {}, texVideo, texCard, texOcc;
+
+function initGL() {
+  if (!gl) { showMsg('この端末ではWebGLが使えません'); return false; }
+  const sh = (type, src) => {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'aPos');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  ['uVideo', 'uCard', 'uOcc', 'uHinv', 'uCrop', 'uMirror', 'uActive', 'uVisible', 'uFeather', 'uTime', 'uBias', 'uGrain', 'uT0', 'uT1', 'uT2', 'uT3']
+    .forEach(n => { U[n] = gl.getUniformLocation(prog, n); });
+  gl.uniform1i(U.uVideo, 0); gl.uniform1i(U.uCard, 1); gl.uniform1i(U.uOcc, 2);
+  const mk = () => {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return t;
+  };
+  gl.activeTexture(gl.TEXTURE0); texVideo = mk();
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+  gl.activeTexture(gl.TEXTURE1); texCard = mk();
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, makeCardCanvas());
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.activeTexture(gl.TEXTURE2); texOcc = mk();
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 1, 1, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, new Uint8Array([0]));
+  return true;
+}
+
+// ======================= 画面レイアウト =======================
+let crop = [0, 0, 1, 1];
+function computeCrop() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const cw = preview.clientWidth, ch = preview.clientHeight;
+  if (!vw || !vh || !cw || !ch) return;
+  const va = vw / vh, ca = cw / ch;
+  if (va > ca) { const zw = ca / va; crop = [(1 - zw) / 2, 0, zw, 1]; }
+  else { const zh = va / ca; crop = [0, (1 - zh) / 2, 1, zh]; }
+}
+function layout() {
+  const W = window.innerWidth, H = window.innerHeight;
+  const safe = $('safe');
+  const sTop = parseFloat(getComputedStyle(safe).paddingTop) || 0;
+  const sBot = parseFloat(getComputedStyle(safe).paddingBottom) || 0;
+  const topH = Math.max(sTop, 20) + 46;
+  let pvH = Math.round(W * 4 / 3);
+  const minBottom = 150 + sBot * 0.6;
+  if (topH + pvH + minBottom > H) pvH = Math.max(200, H - topH - minBottom);
+  $('top').style.height = topH + 'px';
+  preview.style.top = topH + 'px';
+  preview.style.height = pvH + 'px';
+  const bottom = $('bottom');
+  bottom.style.top = (topH + pvH) + 'px';
+  const bH = H - topH - pvH;
+  const avail = bH - 40 - sBot;
+  $('controls').style.top = (40 + Math.max(0, (avail - 84) / 2)) + 'px';
+  const on = $('modeOn'), modes = $('modes');
+  modes.style.transform = `translateX(${W / 2 - (on.offsetLeft + on.offsetWidth / 2)}px)`;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  glCanvas.width = dbgCanvas.width = Math.round(W * dpr);
+  glCanvas.height = dbgCanvas.height = Math.round(pvH * dpr);
+  computeCrop();
+}
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', () => setTimeout(layout, 200));
+
+// ======================= メッセージ =======================
+function showMsg(t) { const m = $('msg'); m.textContent = t; m.classList.remove('hidden'); }
+function hideMsg() { $('msg').classList.add('hidden'); }
+
+// ======================= カメラ =======================
+let stream = null;
+async function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showMsg('カメラを使えません。\nこのページは https:// のURLで開いてください。');
+    return;
+  }
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
+    });
+  } catch (err) {
+    showMsg('カメラを起動できませんでした。\nカメラへのアクセスを許可してください。\n(' + (err && err.name || err) + ')');
+    return;
+  }
+  hideMsg();
+  video.srcObject = stream;
+  try { await video.play(); } catch (e) {}
+  startLoop();
+}
+function ensureCamera() {
+  const t = stream && stream.getVideoTracks()[0];
+  if (!t || t.readyState !== 'live') startCamera();
+  else video.play().catch(() => {});
+}
+let wakeLock = null;
+async function requestWakeLock() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+
+// ======================= 状態（タイマー） =======================
+const detector = new Detector();
+const tracker = new Tracker();
+const run = { bootStart: 0, visibleAt: 0, countStart: 0, switched: false, streak: 0 };
+function resetRun() {
+  run.bootStart = 0; run.visibleAt = 0; run.countStart = 0; run.switched = false; run.streak = 0;
+  tracker.reset();
+  renderBlack();
+}
+
+// ======================= フレーム処理 =======================
+const procCanvas = document.createElement('canvas');
+const pctx = procCanvas.getContext('2d', { willReadFrequently: true });
+let pw = 0, ph = 0, lastVW = 0, lastVH = 0;
+let fps = 0, lastT = 0, procMs = 0;
+
+function setupSizes() {
+  lastVW = video.videoWidth; lastVH = video.videoHeight;
+  pw = CFG.procW; ph = Math.round(pw * lastVH / lastVW);
+  procCanvas.width = pw; procCanvas.height = ph;
+  detector.resize(pw, ph);
+  tracker.reset();
+  computeCrop();
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texOcc);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, pw, ph, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, new Uint8Array(pw * ph));
+}
+
+function processFrame(now) {
+  if (video.readyState < 2 || !video.videoWidth) return;
+  if (video.videoWidth !== lastVW || video.videoHeight !== lastVH) setupSizes();
+  if (lastT) fps = fps * 0.9 + (1000 / Math.max(1, now - lastT)) * 0.1;
+  lastT = now;
+  if (!run.bootStart) run.bootStart = now;
+
+  const t0 = performance.now();
+  let det = null;
+  if (!run.switched || settings.debug) {
+    pctx.drawImage(video, 0, 0, pw, ph);
+    const data = pctx.getImageData(0, 0, pw, ph).data;
+    const prevPx = tracker.pts ? tracker.pts.map(p => [p[0] * pw, p[1] * ph]) : null;
+    det = detector.detect(data, prevPx);
+  }
+  tracker.update(det, pw, ph, now);
+  run.streak = det ? run.streak + 1 : 0;
+
+  if (!run.visibleAt && (run.streak >= CFG.bootNeedFrames || now - run.bootStart > CFG.bootMaxMs)) run.visibleAt = now;
+  if (run.visibleAt && !run.countStart && (!settings.fromDetect || tracker.pts)) run.countStart = now;
+  if (run.countStart && !run.switched && now - run.countStart >= settings.seconds * 1000) run.switched = true;
+
+  const active = !run.switched && !!tracker.pts;
+  const q = active ? tracker.expanded() : null;
+  if (q) detector.computeOcc(q.map(p => [p[0] * pw, p[1] * ph]));
+  procMs = procMs * 0.9 + (performance.now() - t0) * 0.1;
+
+  const visible = run.visibleAt ? Math.min(1, (now - run.visibleAt) / 150) : 0;
+  render(now, q, visible);
+  drawDebug(det, q);
+}
+
+function render(now, q, visible) {
+  gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+  gl.useProgram(prog);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texVideo);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texCard);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texOcc);
+  let active = 0;
+  if (q) {
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, pw, ph, gl.LUMINANCE, gl.UNSIGNED_BYTE, detector.occ);
+    const H = homography(UNIT, q);
+    let Hi = H && inv3(H);
+    if (Hi) {
+      const c = centroid(q);
+      const z = Hi[6] * c[0] + Hi[7] * c[1] + Hi[8];
+      if (z < 0) Hi = Hi.map(v => -v);
+      gl.uniformMatrix3fv(U.uHinv, false, [Hi[0], Hi[3], Hi[6], Hi[1], Hi[4], Hi[7], Hi[2], Hi[5], Hi[8]]);
+      const sx = glCanvas.width / crop[2], sy = glCanvas.height / crop[3];
+      const len = (a, b) => Math.hypot((b[0] - a[0]) * sx, (b[1] - a[1]) * sy);
+      const cardHpx = (len(q[1], q[2]) + len(q[3], q[0])) / 2;
+      gl.uniform1f(U.uFeather, CFG.cardH * 1.3 / Math.max(10, cardHpx));
+      const tn = tracker.tints || [[235, 235, 235], [235, 235, 235], [235, 235, 235], [235, 235, 235]];
+      gl.uniform3f(U.uT0, tn[0][0] / 255, tn[0][1] / 255, tn[0][2] / 255);
+      gl.uniform3f(U.uT1, tn[1][0] / 255, tn[1][1] / 255, tn[1][2] / 255);
+      gl.uniform3f(U.uT2, tn[2][0] / 255, tn[2][1] / 255, tn[2][2] / 255);
+      gl.uniform3f(U.uT3, tn[3][0] / 255, tn[3][1] / 255, tn[3][2] / 255);
+      active = 1;
+    }
+  }
+  gl.uniform4f(U.uCrop, crop[0], crop[1], crop[2], crop[3]);
+  gl.uniform1f(U.uMirror, settings.mirror ? 1 : 0);
+  gl.uniform1f(U.uActive, active);
+  gl.uniform1f(U.uVisible, visible);
+  gl.uniform1f(U.uTime, now / 1000);
+  gl.uniform1f(U.uBias, CFG.texBias);
+  gl.uniform1f(U.uGrain, CFG.grain);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+function renderBlack() {
+  if (!gl) return;
+  gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  dctx.clearRect(0, 0, dbgCanvas.width, dbgCanvas.height);
+}
+
+function toScreen(p) {
+  let x = (p[0] - crop[0]) / crop[2] * dbgCanvas.width;
+  const y = (p[1] - crop[1]) / crop[3] * dbgCanvas.height;
+  if (settings.mirror) x = dbgCanvas.width - x;
+  return [x, y];
+}
+function drawDebug(det, q) {
+  dctx.clearRect(0, 0, dbgCanvas.width, dbgCanvas.height);
+  if (!settings.debug) return;
+  const s = dbgCanvas.width / 400;
+  const poly = (pts, color, lw) => {
+    dctx.strokeStyle = color; dctx.lineWidth = lw * s; dctx.beginPath();
+    pts.forEach((p, k) => { const v = toScreen(p); if (k) dctx.lineTo(v[0], v[1]); else dctx.moveTo(v[0], v[1]); });
+    dctx.closePath(); dctx.stroke();
+  };
+  if (det) poly(det.corners.map(p => [p[0] / pw, p[1] / ph]), 'rgba(255,255,255,.6)', 1);
+  if (tracker.pts) poly(tracker.pts, q ? '#30d158' : '#ff9f0a', 2);
+  const remain = run.countStart ? Math.max(0, settings.seconds - (performance.now() - run.countStart) / 1000) : settings.seconds;
+  const lines = [
+    `状態: ${run.switched ? '本物を表示' : (tracker.pts ? 'ハートの2を表示中' : 'カード未検出')}`,
+    `切替まで: ${run.switched ? '-' : remain.toFixed(1) + '秒'}`,
+    `認識: ${det ? det.score.toFixed(2) : '--'}  しきい値 ${det ? det.T : '--'}`,
+    `${fps.toFixed(0)}fps  処理 ${procMs.toFixed(1)}ms  ${video.videoWidth}x${video.videoHeight}`,
+  ];
+  dctx.font = `${12 * s}px -apple-system, sans-serif`;
+  dctx.fillStyle = 'rgba(0,0,0,.55)';
+  dctx.fillRect(6 * s, 6 * s, 230 * s, (lines.length * 16 + 8) * s);
+  dctx.fillStyle = '#fff';
+  lines.forEach((t, k) => dctx.fillText(t, 12 * s, (22 + k * 16) * s));
+}
+
+let loopStarted = false;
+function startLoop() {
+  if (loopStarted) return;
+  loopStarted = true;
+  if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+    const cb = () => { try { processFrame(performance.now()); } catch (e) { console.error(e); } video.requestVideoFrameCallback(cb); };
+    video.requestVideoFrameCallback(cb);
+  } else {
+    let lastTime = -1;
+    const cb = () => {
+      if (video.currentTime !== lastTime) { lastTime = video.currentTime; try { processFrame(performance.now()); } catch (e) { console.error(e); } }
+      requestAnimationFrame(cb);
+    };
+    requestAnimationFrame(cb);
+  }
+}
+
+// ======================= 操作（長押し・シャッター） =======================
+const settingsEl = $('settings');
+const settingsOpen = () => !settingsEl.classList.contains('hidden');
+let lpTimer = null, lpX = 0, lpY = 0, lpFired = false;
+window.addEventListener('pointerdown', e => {
+  if (settingsOpen()) return;
+  lpFired = false; lpX = e.clientX; lpY = e.clientY;
+  clearTimeout(lpTimer);
+  lpTimer = setTimeout(() => { lpTimer = null; lpFired = true; $('shutter').classList.remove('down'); openSettings(); }, 2000);
+});
+window.addEventListener('pointermove', e => {
+  if (lpTimer && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 14) { clearTimeout(lpTimer); lpTimer = null; }
+});
+['pointerup', 'pointercancel'].forEach(t => window.addEventListener(t, () => { clearTimeout(lpTimer); lpTimer = null; }));
+document.addEventListener('touchstart', e => { if (!settingsOpen()) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+const shutter = $('shutter');
+shutter.addEventListener('pointerdown', () => shutter.classList.add('down'));
+shutter.addEventListener('pointerup', () => {
+  shutter.classList.remove('down');
+  if (lpFired || settingsOpen()) return;
+  const f = $('flash');
+  f.classList.add('on');
+  requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on')));
+});
+shutter.addEventListener('pointercancel', () => shutter.classList.remove('down'));
+
+// ======================= 設定画面 =======================
+const secRange = $('secRange'), secVal = $('secVal');
+let draft = null;
+function showSec() { secVal.innerHTML = draft.seconds.toFixed(1) + '<span>秒</span>'; secRange.value = draft.seconds; }
+function setSec(v) { draft.seconds = clamp(Math.round(v * 2) / 2, 0.5, 60); showSec(); }
+function openSettings() {
+  draft = Object.assign({}, settings);
+  showSec();
+  $('optDetect').checked = draft.fromDetect;
+  $('optMirror').checked = draft.mirror;
+  $('optDebug').checked = draft.debug;
+  settingsEl.classList.remove('hidden');
+  settingsEl.scrollTop = 0;
+}
+function closeSettings() { settingsEl.classList.add('hidden'); }
+$('minus').addEventListener('click', () => setSec(draft.seconds - 0.5));
+$('plus').addEventListener('click', () => setSec(draft.seconds + 0.5));
+secRange.addEventListener('input', () => setSec(parseFloat(secRange.value)));
+$('startBtn').addEventListener('click', () => {
+  draft.fromDetect = $('optDetect').checked;
+  draft.mirror = $('optMirror').checked;
+  draft.debug = $('optDebug').checked;
+  settings = Object.assign({}, draft);
+  saveSettings();
+  closeSettings();
+  resetRun();
+  ensureCamera();
+});
+$('cancelBtn').addEventListener('click', closeSettings);
+
+// ======================= 起動 =======================
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { resetRun(); ensureCamera(); requestWakeLock(); }
+});
+window.addEventListener('pageshow', e => { if (e.persisted) { resetRun(); ensureCamera(); } });
+
+layout();
+if (initGL()) {
+  renderBlack();
+  startCamera();
+  requestWakeLock();
+}
+window.__cc = { run, tracker, detector, get settings() { return settings; }, CFG };
+})();
+</script>
+</body>
+</html>
