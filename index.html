@@ -137,7 +137,7 @@
         <div class="label">本物のカードの縁を残す幅</div>
         <div class="stepper">
           <button id="iMinus" type="button">−</button>
-          <div id="insetVal">1.0<span>mm</span></div>
+          <div id="insetVal">0.4<span>mm</span></div>
           <button id="iPlus" type="button">＋</button>
         </div>
         <div class="hint" id="insetHint"></div>
@@ -165,7 +165,7 @@ const CFG = {
   procW: 240,            // 認識に使う解像度（横幅px）。上げると精度↑・負荷↑
   cardW: 63, cardH: 88, cardR: 3.7,   // トランプのサイズ(mm)・角の丸み
   expand: 1.02,          // 縁を残す幅が0のとき、偽カードを本物より少し大きく描く倍率（はみ出し防止）
-  insetSoft: 0.8,        // 本物の縁から偽カードへ、なめらかに切り替える幅(mm)
+  insetSoft: 1.6,        // 本物の縁から偽カードへ、なめらかに切り替える幅(mm)
   lineOffset: 0.7,       // 輪郭線を外側へずらす量（認識解像度のpx）
   holdFrames: 12,        // 一瞬見失っても偽カードを保持するフレーム数（その間は動きを予測して追う）
   bootMaxMs: 800,        // 起動時、カードが見つからなくても映像を出すまでの最大待ち時間
@@ -176,7 +176,7 @@ const CFG = {
   texBias: 0.8,          // 偽カードのぼかし具合（大きいほど柔らかい）
   grain: 0.022,          // 偽カードに足すノイズ量
 };
-const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false, waitCard: true, fade: 1.5, inset: 1.0 };
+const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false, waitCard: true, fade: 1.5, edge: 0.4 };
 const STORE_KEY = 'cardcam.settings.v1';
 const ASPECT = CFG.cardW / CFG.cardH;
 
@@ -184,6 +184,7 @@ const ASPECT = CFG.cardW / CFG.cardH;
 let settings = Object.assign({}, DEFAULTS);
 try { const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); if (s) settings = Object.assign(settings, s); } catch (e) {}
 if (/[?&]debug=1/.test(location.search)) settings.debug = true;
+{ const m = /[?&]soft=([\d.]+)/.exec(location.search); if (m) CFG.insetSoft = parseFloat(m[1]); }   // 調整テスト用
 function saveSettings() { try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (e) {} }
 
 // ======================= 数学ユーティリティ =======================
@@ -992,7 +993,7 @@ class Tracker {
   }
   expanded() {
     if (!this.pts) return null;
-    const c = centroid(this.pts), s = (typeof settings !== 'undefined' && settings.inset > 0) ? 1 : CFG.expand;
+    const c = centroid(this.pts), s = (typeof settings !== 'undefined' && settings.edge > 0) ? 1 : CFG.expand;
     return this.pts.map(p => [c[0] + (p[0] - c[0]) * s, c[1] + (p[1] - c[1]) * s]);
   }
 }
@@ -1323,7 +1324,7 @@ function render(now, q, visible, mix) {
   gl.uniform1f(U.uTime, now / 1000);
   gl.uniform1f(U.uBias, CFG.texBias);
   gl.uniform1f(U.uGrain, CFG.grain);
-  gl.uniform1f(U.uInset, settings.inset || 0);
+  gl.uniform1f(U.uInset, settings.edge || 0);
   gl.uniform1f(U.uSoft, CFG.insetSoft);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
@@ -1422,17 +1423,17 @@ function showFade() {
 }
 function setFade(v) { draft.fade = clamp(Math.round(v * 2) / 2, 0, 5); showFade(); }
 function showInset() {
-  $('insetVal').innerHTML = draft.inset.toFixed(1) + '<span>mm</span>';
-  $('insetHint').textContent = draft.inset === 0 ? '偽カードを端まで描きます' :
-    (draft.inset >= 2 ? '大きくしすぎると本物の角のマークが見えることがあります' : '外周は本物の縁を映し、指や縁のちらつきを防ぎます');
+  $('insetVal').innerHTML = draft.edge.toFixed(1) + '<span>mm</span>';
+  $('insetHint').textContent = draft.edge === 0 ? '偽カードを端まで描きます' :
+    (draft.edge >= 1.0 ? '縁が線のように見えたり、本物の角のマークが覗くことがあります' : '外周は本物の縁を映し、なめらかに偽カードへつなげます');
 }
-function setInset(v) { draft.inset = clamp(Math.round(v * 2) / 2, 0, 2); showInset(); }
+function setInset(v) { draft.edge = clamp(Math.round(v * 5) / 5, 0, 1.6); showInset(); }
 function openSettings() {
   draft = Object.assign({}, settings);
   showSec();
   if (typeof draft.fade !== 'number') draft.fade = DEFAULTS.fade;
   showFade();
-  if (typeof draft.inset !== 'number') draft.inset = DEFAULTS.inset;
+  if (typeof draft.edge !== 'number') draft.edge = DEFAULTS.edge;
   showInset();
   $('optDetect').checked = draft.fromDetect;
   $('optWait').checked = draft.waitCard;
@@ -1446,8 +1447,8 @@ $('minus').addEventListener('click', () => setSec(draft.seconds - 0.5));
 $('plus').addEventListener('click', () => setSec(draft.seconds + 0.5));
 $('fMinus').addEventListener('click', () => setFade(draft.fade - 0.5));
 $('fPlus').addEventListener('click', () => setFade(draft.fade + 0.5));
-$('iMinus').addEventListener('click', () => setInset(draft.inset - 0.5));
-$('iPlus').addEventListener('click', () => setInset(draft.inset + 0.5));
+$('iMinus').addEventListener('click', () => setInset(draft.edge - 0.2));
+$('iPlus').addEventListener('click', () => setInset(draft.edge + 0.2));
 secRange.addEventListener('input', () => setSec(parseFloat(secRange.value)));
 $('startBtn').addEventListener('click', () => {
   draft.fromDetect = $('optDetect').checked;
