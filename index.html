@@ -34,9 +34,10 @@
   }
   :root {
     --toph: calc(max(env(safe-area-inset-top), 20px) + 46px);
-    --pvh: min(calc(100vw * 4 / 3), calc(100vh - var(--toph) - 150px));
+    --apph: 100vh;
+    --pvh: min(calc(100vw * 4 / 3), calc(var(--apph) - var(--toph) - 150px));
   }
-  @supports (height: 100dvh) { :root { --pvh: min(calc(100vw * 4 / 3), calc(100dvh - var(--toph) - 150px)); } }
+  @supports (height: 100dvh) { :root { --apph: 100dvh; } }
   #app { position: fixed; inset: 0; }
   #cam { position: absolute; inset: 0; background: #000; overflow: hidden; }
   #home { position: absolute; inset: 0; z-index: 20; background: #000; overflow: hidden; }
@@ -1184,6 +1185,43 @@ function computeCrop() {
   if (va > ca) { const zw = ca / va; crop = [(1 - zw) / 2, 0, zw, 1]; }
   else { const zh = va / ca; crop = [0, (1 - zh) / 2, 1, zh]; }
 }
+// ---- iOS のホーム画面アプリで、画面の高さが縮んだまま戻らない不具合（下に黒い帯）への対策 ----
+// 1) 全体の高さを iPhone の画面そのものの高さに合わせる
+// 2) 縮んでいたら、全体を一瞬 display:none にして iOS に測り直させる
+const STANDALONE = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+function screenH() {
+  const portrait = window.innerWidth <= window.innerHeight;
+  return portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+}
+function fixAppHeight() {
+  if (!STANDALONE) return;
+  const h = Math.max(window.innerHeight, screenH());
+  const app = $('app');
+  app.style.bottom = 'auto';
+  app.style.height = h + 'px';
+  document.documentElement.style.setProperty('--apph', h + 'px');
+}
+let healTries = 0;
+function healViewport(reset) {
+  if (!STANDALONE) return;
+  if (reset) healTries = 0;
+  fixAppHeight();
+  if (window.innerHeight < screenH() - 4 && healTries < 3) {
+    healTries++;
+    const app = $('app');
+    app.style.display = 'none';
+    void app.offsetHeight;          // ここで同期的に測り直させる（描画は挟まない）
+    app.style.display = '';
+    setTimeout(() => {
+      if (window.innerHeight >= screenH() - 4) healTries = 0;
+      fixAppHeight(); layout(); placeBadge();
+    }, 60);
+  }
+}
+window.addEventListener('resize', () => healViewport(false));
+window.addEventListener('focus', () => setTimeout(() => healViewport(true), 150));
+[50, 400, 1200].forEach(t => setTimeout(() => healViewport(true), t));
+
 // 画面の配置は CSS（セーフエリア対応）が決める。ここではキャンバスの解像度と表示モード文字の中央寄せだけ行う
 function layout() {
   const W = preview.clientWidth, H = preview.clientHeight;
@@ -1225,6 +1263,7 @@ async function startCamera() {
     return;
   }
   hideMsg();
+  setTimeout(() => healViewport(true), 200);
   lastFrameAt = performance.now();
   video.srcObject = stream;
   try { await video.play(); } catch (e) {}
@@ -1460,7 +1499,7 @@ async function prepareHome(blob) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const x = cv.getContext('2d');
   x.drawImage(im, 0, 0);
-  const sb = Math.round(h * Math.max(safeTopPx(), 20) / Math.max(1, window.innerHeight));
+  const sb = Math.round(h * Math.max(safeTopPx(), 20) / Math.max(1, STANDALONE ? Math.max(window.innerHeight, screenH()) : window.innerHeight));
   const k = Math.max(2, Math.round(sb * 0.18)), ext = Math.round(sb * 0.35);
   const sm = document.createElement('canvas');
   sm.width = Math.max(8, Math.round(w / 18)); sm.height = 2;
@@ -1522,7 +1561,7 @@ function findLineIcon(im) {
 function placeBadge() {
   const b = settings.badge, el = $('badge');
   if (!b || !homeInfo) return;
-  const W = window.innerWidth, H = window.innerHeight;
+  const W = $('home').clientWidth || window.innerWidth, H = $('home').clientHeight || window.innerHeight;
   const sc = Math.max(W / homeInfo.w, H / homeInfo.h);
   const ox = (W - homeInfo.w * sc) / 2, oy = (H - homeInfo.h * sc) / 2;
   const icon = b.s * homeInfo.w * sc;
@@ -1646,6 +1685,7 @@ async function setThumbFromBlob(blob) {
 $('homeFile').addEventListener('change', async e => {
   const f = e.target.files && e.target.files[0];
   e.target.value = '';
+  setTimeout(() => healViewport(true), 200);
   if (!f) return;
   draftHome = { blob: f, changed: true };
   draft.home = true;
@@ -1701,6 +1741,7 @@ $('startBtn').addEventListener('click', async () => {
   }
   placeBadge();
   closeSettings();
+  healViewport(true);
   resetRun();
   ensureCamera();
 });
@@ -1708,7 +1749,7 @@ $('cancelBtn').addEventListener('click', closeSettings);
 
 // ======================= 起動 =======================
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { lastFrameAt = performance.now(); resetRun(); ensureCamera(); requestWakeLock(); layout(); }
+  if (document.visibilityState === 'visible') { lastFrameAt = performance.now(); resetRun(); ensureCamera(); requestWakeLock(); healViewport(true); layout(); }
 });
 window.addEventListener('pageshow', e => { if (e.persisted) { resetRun(); ensureCamera(); } });
 
