@@ -38,6 +38,21 @@
   }
   @supports (height: 100dvh) { :root { --pvh: min(calc(100vw * 4 / 3), calc(100dvh - var(--toph) - 150px)); } }
   #app { position: fixed; inset: 0; }
+  #cam { position: absolute; inset: 0; background: #000; overflow: hidden; }
+  #home { position: absolute; inset: 0; z-index: 20; background: #000; overflow: hidden; }
+  #home img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
+  #home img:not([src]) { display: none; }
+  #badge { position: absolute; display: none; border-radius: 999px; background: #ff3b30; color: #fff; text-align: center;
+    font-family: -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif; font-weight: 500; pointer-events: none; }
+  #badge.on { display: block; }
+  #msg { z-index: 35; }
+  #settings { z-index: 40; }
+  .btnrow { display: flex; gap: 10px; margin-top: 10px; }
+  .smallbtn { flex: 1; position: relative; overflow: hidden; text-align: center; background: #2c2c2e; color: #0a84ff; border: 0; border-radius: 10px; padding: 11px 6px; font-size: 16px; }
+  .smallbtn input { position: absolute; inset: 0; opacity: 0; font-size: 100px; }
+  #homeThumbWrap { position: relative; width: 52%; margin: 10px auto 0; border-radius: 12px; overflow: hidden; }
+  #homeThumb { display: block; width: 100%; }
+  #homeMark { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: #ff3b30; border: 2px solid #fff; box-shadow: 0 0 0 2px rgba(0,0,0,.5); }
   #safe { position: absolute; visibility: hidden; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
   #top { position: absolute; left: 0; right: 0; top: 0; height: var(--toph); display: flex; align-items: flex-end; justify-content: space-between; padding: 0 20px 12px; }
   #top svg { display: block; opacity: .95; }
@@ -91,6 +106,7 @@
 <body>
 <div id="app">
   <div id="safe"></div>
+  <div id="cam">
   <div id="top">
     <svg viewBox="0 0 24 24" width="22" height="22"><path d="M13.2 2.5 5 13.6h6.3l-1 7.9 8.2-11.1h-6.3z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
     <svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 14.5l6-5.5 6 5.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -109,11 +125,25 @@
       <div id="flip"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 0 1-13 5.1"/><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1"/><path d="M17.8 3.2v3.9h-3.9"/><path d="M6.2 20.8v-3.9h3.9"/></svg></div>
     </div>
   </div>
+  </div>
+  <!-- 偽のホーム画面（スクリーンショット）。裏ではカメラが動いている -->
+  <div id="home" class="hidden"><img id="homeImg" alt=""><div id="badge">1</div></div>
   <video id="video" playsinline webkit-playsinline muted autoplay></video>
   <div id="msg" class="hidden"></div>
 
   <div id="settings" class="hidden">
     <h1>設定</h1>
+    <div class="group">
+      <div class="row col">
+        <div class="label">起動画面（ホーム画面のスクリーンショット）</div>
+        <div id="homeThumbWrap" class="hidden"><img id="homeThumb" alt=""><div id="homeMark"></div></div>
+        <div class="btnrow">
+          <label class="smallbtn">写真を選ぶ<input type="file" id="homeFile" accept="image/*"></label>
+          <button id="homeDel" class="smallbtn" type="button">使わない</button>
+        </div>
+        <div class="hint" id="homeHint"></div>
+      </div>
+    </div>
     <div class="group">
       <div class="row col">
         <div class="label">切り替えまでの秒数</div>
@@ -151,7 +181,7 @@
     </div>
     <button id="startBtn" class="btn primary" type="button">保存してスタート</button>
     <button id="cancelBtn" class="btn secondary" type="button">キャンセル</button>
-    <p class="note">画面のどこかを2秒長押しすると、この設定画面が開きます。<br>「保存してスタート」を押すとカメラが立ち上がり直し、映像が出てから設定した秒数が経つと、ハートの2が本物のカードの映像に戻ります（クロスフェードを0秒にするとパッと変わります）。</p>
+    <p class="note">画面のどこかを2秒長押しすると、この設定画面が開きます。<br>起動画面を設定した場合：アプリを開くとホーム画面の画像が出て、裏でカメラが動きます。カードを認識するとLINEに通知バッジが出るので、画像をタップするとカメラ画面が開きます。カメラ画面が出てから設定した秒数が経つと、ハートの2が本物のカードの映像に戻ります（クロスフェードを0秒にするとパッと変わります）。</p>
   </div>
 </div>
 
@@ -176,7 +206,7 @@ const CFG = {
   texBias: 0.8,          // 偽カードのぼかし具合（大きいほど柔らかい）
   grain: 0.022,          // 偽カードに足すノイズ量
 };
-const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false, waitCard: true, fade: 1.5, edge: 0.4 };
+const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false, waitCard: true, fade: 1.5, edge: 0.4, home: false, badge: null };
 const STORE_KEY = 'cardcam.settings.v1';
 const ASPECT = CFG.cardW / CFG.cardH;
 
@@ -1220,11 +1250,16 @@ async function requestWakeLock() {
 // ======================= 状態（タイマー） =======================
 const detector = new Detector();
 const tracker = new Tracker();
-const run = { bootStart: 0, visibleAt: 0, countStart: 0, switchAt: 0, switched: false, streak: 0, mix: 1 };
+const run = { phase: 'camera', bootStart: 0, visibleAt: 0, countStart: 0, switchAt: 0, switched: false, streak: 0, mix: 1, ready: 0, lastSeen: 0 };
 function resetRun() {
   run.bootStart = 0; run.visibleAt = 0; run.countStart = 0; run.switchAt = 0; run.switched = false; run.streak = 0; run.mix = 1;
+  run.ready = 0; run.lastSeen = 0;
   tracker.reset();
   renderBlack();
+  // 起動画面を設定していれば、まず偽のホーム画面を出す（裏でカメラは動き続ける）
+  run.phase = settings.home ? 'home' : 'camera';
+  $('home').classList.toggle('hidden', run.phase !== 'home');
+  setBadge(false);
 }
 
 // ======================= フレーム処理 =======================
@@ -1263,6 +1298,15 @@ function processFrame(now) {
   }
   tracker.update(det, pw, ph, now);
   run.streak = det ? run.streak + 1 : 0;
+
+  if (run.phase === 'home') {
+    // 偽ホーム画面の間：カードを安定して認識できたら LINE にバッジ（演者へのサイン）。見失って1秒たったら消す
+    if (det) { run.ready++; run.lastSeen = now; } else if (!tracker.pts) run.ready = 0;
+    const on = run.ready >= 4 && now - run.lastSeen < 1000;
+    setBadge(on);
+    procMs = procMs * 0.9 + (performance.now() - t0) * 0.1;
+    return;
+  }
 
   const bootMax = settings.waitCard ? CFG.waitCardMs : CFG.bootMaxMs;
   if (!run.visibleAt && (run.streak >= CFG.bootNeedFrames || now - run.bootStart > bootMax)) run.visibleAt = now;
@@ -1384,6 +1428,155 @@ function startLoop() {
   }
 }
 
+// ======================= 偽ホーム画面 =======================
+// 画像は IndexedDB に保存（容量の小さい localStorage には入らないため）
+const idb = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('cardcam', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => { this.db = r.result; res(this.db); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async get(k) { const db = await this.open(); return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
+  async set(k, v) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
+  async del(k) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
+};
+let homeInfo = null;   // { w, h } 表示中のスクショの大きさ
+function blobToImage(blob) {
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(blob), im = new Image();
+    im.onload = () => res(im); im.onerror = rej; im.src = u;
+  });
+}
+function safeTopPx() { return parseFloat(getComputedStyle($('safe')).paddingTop) || 0; }
+// スクショの上端（時刻・電池）を、すぐ下の壁紙の色でぼかして塗りつぶす → 本物のステータスバーだけが見える
+async function prepareHome(blob) {
+  const im = await blobToImage(blob);
+  const w = im.naturalWidth, h = im.naturalHeight;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const x = cv.getContext('2d');
+  x.drawImage(im, 0, 0);
+  const sb = Math.round(h * Math.max(safeTopPx(), 20) / Math.max(1, window.innerHeight));
+  const k = Math.max(2, Math.round(sb * 0.18)), ext = Math.round(sb * 0.35);
+  const sm = document.createElement('canvas');
+  sm.width = Math.max(8, Math.round(w / 18)); sm.height = 2;
+  sm.getContext('2d').drawImage(im, 0, sb, w, k, 0, 0, sm.width, sm.height);
+  const st = document.createElement('canvas'); st.width = w; st.height = sb + ext;
+  const sx = st.getContext('2d');
+  sx.imageSmoothingEnabled = true; sx.imageSmoothingQuality = 'high';
+  sx.drawImage(sm, 0, 0, w, sb + ext);
+  sx.globalCompositeOperation = 'destination-in';
+  const g = sx.createLinearGradient(0, 0, 0, sb + ext);
+  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(sb / (sb + ext), 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  sx.fillStyle = g; sx.fillRect(0, 0, w, sb + ext);
+  x.drawImage(st, 0, 0);
+  const out = await new Promise(r => cv.toBlob(r, 'image/png'));
+  const img = $('homeImg');
+  if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+  const url = URL.createObjectURL(out);
+  img.dataset.url = url; img.src = url;
+  homeInfo = { w, h };
+  placeBadge();
+}
+// LINE のアイコンを探す：LINE の緑（赤みがほぼ無い緑）の四角で、中央に緑の文字がある所
+function findLineIcon(im) {
+  const W = 216, H = Math.round(W * im.naturalHeight / im.naturalWidth);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, W, H);
+  const d = x.getImageData(0, 0, W, H).data, m = new Uint8Array(W * H);
+  for (let i = 0, p = 0; i < W * H; i++, p += 4) {
+    const r = d[p], g = d[p + 1], b = d[p + 2];
+    if (g > 140 && r < 28 && g - b > 60) m[i] = 1;   // LINE の緑は赤みがほぼゼロ（電話アプリの緑と区別）
+  }
+  const seen = new Uint8Array(W * H), q = new Int32Array(W * H);
+  let best = null;
+  for (let s0 = 0; s0 < W * H; s0++) {
+    if (!m[s0] || seen[s0]) continue;
+    let qh = 0, qt = 0, area = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
+    q[qt++] = s0; seen[s0] = 1;
+    while (qh < qt) {
+      const i = q[qh++], px = i % W, py = (i / W) | 0; area++;
+      if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py;
+      for (const j of [i - 1, i + 1, i - W, i + W]) {
+        if (j < 0 || j >= W * H || seen[j] || !m[j]) continue;
+        if ((j === i - 1 && px === 0) || (j === i + 1 && px === W - 1)) continue;
+        seen[j] = 1; q[qt++] = j;
+      }
+    }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, asp = bw / bh;
+    if (asp < 0.75 || asp > 1.33 || bw < W * 0.08 || bw > W * 0.3 || area < bw * bh * 0.3) continue;
+    // 中央付近に緑（"LINE" の文字）があるか
+    let cg = 0, ct = 0;
+    for (let yy = Math.round(y0 + bh * 0.38); yy <= Math.round(y0 + bh * 0.58); yy++)
+      for (let xx = Math.round(x0 + bw * 0.3); xx <= Math.round(x0 + bw * 0.7); xx++) { ct++; if (m[yy * W + xx]) cg++; }
+    const score = area * (ct && cg / ct > 0.04 ? 3 : 1);
+    if (!best || score > best.score) best = { score, x: (x0 + x1 + 1) / 2 / W, y: (y0 + y1 + 1) / 2 / H, s: bw / W };
+  }
+  return best ? { x: best.x, y: best.y, s: best.s } : null;
+}
+// バッジ（赤い丸に「1」）を LINE アイコンの右上に置く
+function placeBadge() {
+  const b = settings.badge, el = $('badge');
+  if (!b || !homeInfo) return;
+  const W = window.innerWidth, H = window.innerHeight;
+  const sc = Math.max(W / homeInfo.w, H / homeInfo.h);
+  const ox = (W - homeInfo.w * sc) / 2, oy = (H - homeInfo.h * sc) / 2;
+  const icon = b.s * homeInfo.w * sc;
+  const cx = ox + b.x * homeInfo.w * sc, cy = oy + b.y * homeInfo.h * sc;
+  const dsz = Math.max(17, icon * 0.4);
+  el.style.width = el.style.height = dsz + 'px';
+  el.style.lineHeight = dsz + 'px';
+  el.style.fontSize = (dsz * 0.62) + 'px';
+  el.style.left = (cx + icon / 2 - dsz * 0.72) + 'px';
+  el.style.top = (cy - icon / 2 - dsz * 0.28) + 'px';
+}
+function setBadge(on) {
+  const el = $('badge');
+  if (on && !settings.badge) on = false;
+  if (on === el.classList.contains('on')) return;
+  if (on) placeBadge();
+  el.classList.toggle('on', on);
+}
+window.addEventListener('resize', placeBadge);
+async function loadHomeFromStore() {
+  if (!settings.home) { homeInfo = null; return; }
+  try {
+    const blob = await idb.get('home');
+    if (blob) await prepareHome(blob); else { settings.home = false; resetRun(); }
+  } catch (e) { console.error(e); }
+}
+// 偽ホーム画面をタップ → タップした所からカメラ画面が開く（アプリが開く時の動き）
+function launchCamera(px, py) {
+  if (run.phase !== 'home') return;
+  run.phase = 'camera';
+  run.bootStart = performance.now(); run.visibleAt = 0;
+  setBadge(false);
+  const cam = $('cam');
+  cam.style.transformOrigin = px + 'px ' + py + 'px';
+  cam.style.zIndex = 30;
+  const done = () => { $('home').classList.add('hidden'); cam.style.zIndex = ''; };
+  if (cam.animate) {
+    const a = cam.animate([
+      { transform: 'scale(0.12)', borderRadius: '48px', opacity: 0 },
+      { transform: 'scale(0.5)', borderRadius: '40px', opacity: 1, offset: 0.3 },
+      { transform: 'scale(1)', borderRadius: '0px', opacity: 1 },
+    ], { duration: 430, easing: 'cubic-bezier(0.2, 0.8, 0.25, 1)' });
+    a.onfinish = done;
+  } else done();
+}
+let homeDown = null;
+$('home').addEventListener('pointerdown', e => { homeDown = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+$('home').addEventListener('pointerup', e => {
+  const d = homeDown; homeDown = null;
+  if (!d || lpFired || settingsOpen()) return;
+  if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 14 || performance.now() - d.t > 700) return;
+  launchCamera(e.clientX, e.clientY);
+});
+
 // ======================= 操作（長押し・シャッター） =======================
 const settingsEl = $('settings');
 const settingsOpen = () => !settingsEl.classList.contains('hidden');
@@ -1428,8 +1621,50 @@ function showInset() {
     (draft.edge >= 1.0 ? '縁が線のように見えたり、本物の角のマークが覗くことがあります' : '外周は本物の縁を映し、なめらかに偽カードへつなげます');
 }
 function setInset(v) { draft.edge = clamp(Math.round(v * 5) / 5, 0, 1.6); showInset(); }
+let draftHome = null;   // { blob, changed }
+function showHomeDraft() {
+  const wrap = $('homeThumbWrap'), th = $('homeThumb'), mk = $('homeMark'), hint = $('homeHint');
+  if (!draft.home) {
+    wrap.classList.add('hidden');
+    hint.textContent = '未設定。設定すると、起動時にこの画像を表示して裏でカメラを動かします。';
+    return;
+  }
+  wrap.classList.remove('hidden');
+  if (draft.badge) {
+    mk.style.display = ''; mk.style.left = (draft.badge.x * 100) + '%'; mk.style.top = (draft.badge.y * 100) + '%';
+    hint.textContent = '赤い丸がLINEの位置です。カードを認識するとここに通知バッジが出ます。違う場合は画像のLINEアイコンをタップしてください。';
+  } else {
+    mk.style.display = 'none';
+    hint.textContent = 'LINEのアイコンが見つかりませんでした。画像のLINEアイコンをタップして位置を決めてください。';
+  }
+}
+async function setThumbFromBlob(blob) {
+  const th = $('homeThumb');
+  if (th.dataset.url) URL.revokeObjectURL(th.dataset.url);
+  const u = URL.createObjectURL(blob); th.dataset.url = u; th.src = u;
+}
+$('homeFile').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  draftHome = { blob: f, changed: true };
+  draft.home = true;
+  try { const im = await blobToImage(f); draft.badge = findLineIcon(im); } catch (err) { draft.badge = null; }
+  await setThumbFromBlob(f);
+  showHomeDraft();
+});
+$('homeDel').addEventListener('click', () => { draftHome = { blob: null, changed: true }; draft.home = false; draft.badge = null; showHomeDraft(); });
+$('homeThumb').addEventListener('click', e => {
+  const r = e.currentTarget.getBoundingClientRect();
+  const s = draft.badge ? draft.badge.s : 0.148;
+  draft.badge = { x: clamp((e.clientX - r.left) / r.width, 0, 1), y: clamp((e.clientY - r.top) / r.height, 0, 1), s };
+  showHomeDraft();
+});
 function openSettings() {
   draft = Object.assign({}, settings);
+  draftHome = null;
+  if (draft.home) idb.get('home').then(b => { if (b && !draftHome) setThumbFromBlob(b); }).catch(() => {});
+  showHomeDraft();
   showSec();
   if (typeof draft.fade !== 'number') draft.fade = DEFAULTS.fade;
   showFade();
@@ -1450,13 +1685,21 @@ $('fPlus').addEventListener('click', () => setFade(draft.fade + 0.5));
 $('iMinus').addEventListener('click', () => setInset(draft.edge - 0.2));
 $('iPlus').addEventListener('click', () => setInset(draft.edge + 0.2));
 secRange.addEventListener('input', () => setSec(parseFloat(secRange.value)));
-$('startBtn').addEventListener('click', () => {
+$('startBtn').addEventListener('click', async () => {
   draft.fromDetect = $('optDetect').checked;
   draft.waitCard = $('optWait').checked;
   draft.mirror = $('optMirror').checked;
   draft.debug = $('optDebug').checked;
   settings = Object.assign({}, draft);
   saveSettings();
+  if (draftHome && draftHome.changed) {
+    try {
+      if (draftHome.blob) { await idb.set('home', draftHome.blob); await prepareHome(draftHome.blob); }
+      else { await idb.del('home'); homeInfo = null; $('homeImg').removeAttribute('src'); }
+    } catch (e) { console.error(e); }
+    draftHome = null;
+  }
+  placeBadge();
   closeSettings();
   resetRun();
   ensureCamera();
@@ -1471,11 +1714,12 @@ window.addEventListener('pageshow', e => { if (e.persisted) { resetRun(); ensure
 
 layout();
 if (initGL()) {
-  renderBlack();
+  resetRun();
+  loadHomeFromStore();
   startCamera();
   requestWakeLock();
 }
-window.__cc = { run, tracker, detector, get settings() { return settings; }, CFG };
+window.__cc = { run, tracker, detector, get settings() { return settings; }, CFG, findLineIcon, blobToImage };
 })();
 </script>
 </body>
