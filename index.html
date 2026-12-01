@@ -182,6 +182,7 @@
     </div>
     <button id="startBtn" class="btn primary" type="button">保存してスタート</button>
     <button id="cancelBtn" class="btn secondary" type="button">キャンセル</button>
+    <p class="note" id="diag"></p>
     <p class="note">画面のどこかを2秒長押しすると、この設定画面が開きます。<br>起動画面を設定した場合：アプリを開くとホーム画面の画像が出て、裏でカメラが動きます。カードを認識するとLINEに通知バッジが出るので、画像をタップするとカメラ画面が開きます。カメラ画面が出てから設定した秒数が経つと、ハートの2が本物のカードの映像に戻ります（クロスフェードを0秒にするとパッと変わります）。</p>
   </div>
 </div>
@@ -201,6 +202,7 @@ const CFG = {
   holdFrames: 12,        // 一瞬見失っても偽カードを保持するフレーム数（その間は動きを予測して追う）
   bootMaxMs: 800,        // 起動時、カードが見つからなくても映像を出すまでの最大待ち時間
   waitCardMs: 3000,      // 「カードが映るまで黒い画面で待つ」がONのときの最大待ち時間
+  badgeHoldMs: 2000,     // この時間カードを認識し続けたら LINE に通知バッジ（演者へのサイン）
   bootNeedFrames: 2,     // 起動時、この回数連続で認識できたら映像を出す
   minScore: 0.62,        // カードとみなすスコアの下限
   euro: { minCutoff: 1.2, beta: 20, dCutoff: 1.0 },  // 揺れ止めフィルタ
@@ -1219,6 +1221,7 @@ function healViewport(reset) {
   }
 }
 window.addEventListener('resize', () => healViewport(false));
+setInterval(() => { if (document.visibilityState === 'visible' && healTries >= 3) healTries = 2; healViewport(false); }, 2000);
 window.addEventListener('focus', () => setTimeout(() => healViewport(true), 150));
 [50, 400, 1200].forEach(t => setTimeout(() => healViewport(true), t));
 
@@ -1289,10 +1292,10 @@ async function requestWakeLock() {
 // ======================= 状態（タイマー） =======================
 const detector = new Detector();
 const tracker = new Tracker();
-const run = { phase: 'camera', bootStart: 0, visibleAt: 0, countStart: 0, switchAt: 0, switched: false, streak: 0, mix: 1, ready: 0, lastSeen: 0 };
+const run = { phase: 'camera', bootStart: 0, visibleAt: 0, countStart: 0, switchAt: 0, switched: false, streak: 0, mix: 1, readySince: 0, latched: false };
 function resetRun() {
   run.bootStart = 0; run.visibleAt = 0; run.countStart = 0; run.switchAt = 0; run.switched = false; run.streak = 0; run.mix = 1;
-  run.ready = 0; run.lastSeen = 0;
+  run.readySince = 0; run.latched = false;
   tracker.reset();
   renderBlack();
   // 起動画面を設定していれば、まず偽のホーム画面を出す（裏でカメラは動き続ける）
@@ -1339,10 +1342,13 @@ function processFrame(now) {
   run.streak = det ? run.streak + 1 : 0;
 
   if (run.phase === 'home') {
-    // 偽ホーム画面の間：カードを安定して認識できたら LINE にバッジ（演者へのサイン）。見失って1秒たったら消す
-    if (det) { run.ready++; run.lastSeen = now; } else if (!tracker.pts) run.ready = 0;
-    const on = run.ready >= 4 && now - run.lastSeen < 1000;
-    setBadge(on);
+    // 偽ホーム画面の間：カードを2秒続けて認識できたら LINE にバッジ（演者へのサイン）。一度出たらタップするまで消さない
+    if (!run.latched) {
+      if (tracker.pts) { if (!run.readySince) run.readySince = now; }
+      else run.readySince = 0;
+      if (run.readySince && now - run.readySince >= CFG.badgeHoldMs) run.latched = true;
+    }
+    setBadge(run.latched);
     procMs = procMs * 0.9 + (performance.now() - t0) * 0.1;
     return;
   }
@@ -1700,7 +1706,15 @@ $('homeThumb').addEventListener('click', e => {
   draft.badge = { x: clamp((e.clientX - r.left) / r.width, 0, 1), y: clamp((e.clientY - r.top) / r.height, 0, 1), s };
   showHomeDraft();
 });
+function showDiag() {
+  const st = getComputedStyle($('safe'));
+  const os = (/OS (\d+[_\d]*)/.exec(navigator.userAgent) || [])[1];
+  $('diag').textContent = `画面情報：表示 ${window.innerWidth}×${window.innerHeight} ／ 画面 ${screen.width}×${screen.height} ／ ` +
+    `上の余白 ${Math.round(parseFloat(st.paddingTop) || 0)} ／ 下の余白 ${Math.round(parseFloat(st.paddingBottom) || 0)} ／ ` +
+    `${STANDALONE ? 'ホーム画面アプリ' : 'ブラウザ'}${os ? ' ／ iOS ' + os.replace(/_/g, '.') : ''}`;
+}
 function openSettings() {
+  showDiag();
   draft = Object.assign({}, settings);
   draftHome = null;
   if (draft.home) idb.get('home').then(b => { if (b && !draftHome) setThumbFromBlob(b); }).catch(() => {});
