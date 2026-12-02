@@ -180,6 +180,7 @@
       </div>
     </div>
     <div class="group">
+      <label class="row"><span>サインが出たらカメラを止める（ホーム画面で録画マークと緑の点を消す）</span><input type="checkbox" id="optCamOff" class="sw"></label>
       <label class="row"><span>カードが映るまで黒い画面で待つ（最大3秒）</span><input type="checkbox" id="optWait" class="sw"></label>
       <label class="row"><span>カードを認識してから数える</span><input type="checkbox" id="optDetect" class="sw"></label>
       <label class="row"><span>左右反転表示（インカメラ標準）</span><input type="checkbox" id="optMirror" class="sw"></label>
@@ -214,7 +215,7 @@ const CFG = {
   texBias: 0.8,          // 偽カードのぼかし具合（大きいほど柔らかい）
   grain: 0.022,          // 偽カードに足すノイズ量
 };
-const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false, waitCard: true, fade: 1.5, edge: 0.4, home: false, badge: null };
+const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false, waitCard: true, fade: 1.5, edge: 0.4, home: false, badge: null, camOff: true };
 const STORE_KEY = 'cardcam.settings.v1';
 const ASPECT = CFG.cardW / CFG.cardH;
 
@@ -1284,6 +1285,11 @@ setInterval(() => {
   const now = performance.now();
   if (now - lastFrameAt > 1500 && now - lastRestartAt > 4000) { lastRestartAt = now; startCamera(); }
 }, 500);
+// カメラを止める（録画マークと緑の点を消すため）
+function stopCamera() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  try { video.srcObject = null; } catch (e) {}
+}
 function ensureCamera() {
   const t = stream && stream.getVideoTracks()[0];
   if (!t || t.readyState !== 'live') startCamera();
@@ -1351,7 +1357,11 @@ function processFrame(now) {
     if (!run.latched) {
       if (tracker.pts) { if (!run.readySince) run.readySince = now; }
       else run.readySince = 0;
-      if (run.readySince && now - run.readySince >= CFG.badgeHoldMs) run.latched = true;
+      if (run.readySince && now - run.readySince >= CFG.badgeHoldMs) {
+        run.latched = true;
+        // サインが出たらカメラを止める → 偽ホーム画面の間は録画マーク・緑の点が出ない。タップした時に起動し直す
+        if (settings.camOff) { stopCamera(); tracker.reset(); run.streak = 0; }
+      }
     }
     setBadge(run.latched);
     procMs = procMs * 0.9 + (performance.now() - t0) * 0.1;
@@ -1605,6 +1615,10 @@ function launchCamera(px, py) {
   run.phase = 'camera';
   run.bootStart = performance.now(); run.visibleAt = 0;
   setBadge(false);
+  if (!stream) {                       // 止めていたカメラを起動し直す（映像が出るまでは黒い画面＝カメラ起動中に見える）
+    run.bootStart = 0; run.streak = 0; tracker.reset();
+    startCamera();
+  }
   const cam = $('cam');
   cam.style.transformOrigin = px + 'px ' + py + 'px';
   cam.style.zIndex = 30;
@@ -1731,6 +1745,7 @@ function openSettings() {
   showInset();
   $('optDetect').checked = draft.fromDetect;
   $('optWait').checked = draft.waitCard;
+  $('optCamOff').checked = draft.camOff !== false;
   $('optMirror').checked = draft.mirror;
   $('optDebug').checked = draft.debug;
   settingsEl.classList.remove('hidden');
@@ -1747,6 +1762,7 @@ secRange.addEventListener('input', () => setSec(parseFloat(secRange.value)));
 $('startBtn').addEventListener('click', async () => {
   draft.fromDetect = $('optDetect').checked;
   draft.waitCard = $('optWait').checked;
+  draft.camOff = $('optCamOff').checked;
   draft.mirror = $('optMirror').checked;
   draft.debug = $('optDebug').checked;
   settings = Object.assign({}, draft);
