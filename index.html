@@ -182,7 +182,7 @@
     </div>
     <div class="group">
       <label class="row"><span>指をカードの手前に表示（オフ：偽カードを指より前に描く）</span><input type="checkbox" id="optFinger" class="sw"></label>
-      <label class="row"><span>サインが出たらカメラを止める（ホーム画面で録画マークと緑の点を消す）</span><input type="checkbox" id="optCamOff" class="sw"></label>
+      <label class="row"><span>ホーム画面の間はカメラを止めておく（録画マークと緑の点を出さない。タップしてからカメラを起動）</span><input type="checkbox" id="optCamOff" class="sw"></label>
       <label class="row"><span>カードが映るまで黒い画面で待つ（最大3秒）</span><input type="checkbox" id="optWait" class="sw"></label>
       <label class="row"><span>カードを認識してから数える</span><input type="checkbox" id="optDetect" class="sw"></label>
       <label class="row"><span>左右反転表示（インカメラ標準）</span><input type="checkbox" id="optMirror" class="sw"></label>
@@ -191,7 +191,7 @@
     <button id="startBtn" class="btn primary" type="button">保存してスタート</button>
     <button id="cancelBtn" class="btn secondary" type="button">キャンセル</button>
     <p class="note" id="diag"></p>
-    <p class="note">画面のどこかを2秒長押しすると、この設定画面が開きます。<br>起動画面を設定した場合：アプリを開くとホーム画面の画像が出て、裏でカメラが動きます。カードを2秒認識するとカメラが止まり、画面上の録画マークと緑の点が消えます（サイン）。画像のカメラアイコンをタップするとカメラ画面が開きます。カメラ画面が出てから設定した秒数が経つと、ハートの2が本物のカードの映像に戻ります（クロスフェードを0秒にするとパッと変わります）。</p>
+    <p class="note">画面のどこかを2秒長押しすると、この設定画面が開きます。<br>起動画面を設定した場合：アプリを開くとホーム画面の画像が出ます。この間カメラは止まっているので、録画マークと緑の点は出ません（起動直後に、カメラの許可を済ませるため一瞬だけ出ます）。画像のカメラアイコンをタップするとカメラが起動し、カードを認識するまでは黒い画面（カメラ起動中）のまま待ちます。カメラ画面が出てから設定した秒数が経つと、ハートの2が本物のカードの映像に戻ります（クロスフェードを0秒にするとパッと変わります）。</p>
   </div>
 </div>
 
@@ -1480,7 +1480,21 @@ function demoStream() {
   draw(); clearInterval(demoTimer); demoTimer = setInterval(draw, 33);
   return c.captureStream(30);
 }
+// ホーム画面の間はカメラを動かさない設定か
+const homeCamOff = () => run.phase === 'home' && settings.home && settings.camOff !== false;
+// カメラの許可ダイアログを準備の段階で出し切るため、一瞬だけカメラを開いてすぐ止める
+// （ホーム画面アプリは許可を覚えないので、これをしないとタップした瞬間＝本番中にダイアログが出てしまう）
+let primeP = null, primed = false;
+function primeCamera() {
+  if (primed || primeP || /[?&]demo=1/.test(location.search)) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { showMsg('カメラを使えません。\nこのページは https:// のURLで開いてください。'); return; }
+  primeP = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user' } })
+    .then(s => { s.getTracks().forEach(t => t.stop()); primed = true; hideMsg(); })
+    .catch(err => { showMsg('カメラを起動できませんでした。\nカメラへのアクセスを許可してください。\n(' + (err && err.name || err) + ')'); })
+    .then(() => { primeP = null; });
+}
 async function startCamera() {
+  if (primeP) { try { await primeP; } catch (e) {} }
   if (/[?&]demo=1/.test(location.search)) {
     if (!stream) stream = demoStream();
     hideMsg(); lastFrameAt = performance.now();
@@ -1523,6 +1537,7 @@ function stopCamera() {
   try { video.srcObject = null; } catch (e) {}
 }
 function ensureCamera() {
+  if (homeCamOff()) { stopCamera(); primeCamera(); return; }      // ホーム画面の間は止めておく（タップで起動）
   const t = stream && stream.getVideoTracks()[0];
   if (!t || t.readyState !== 'live') startCamera();
   else video.play().catch(() => {});
@@ -1600,11 +1615,7 @@ function processFrame(now) {
     if (!run.latched) {
       if (vision.pts) { if (!run.readySince) run.readySince = now; }
       else run.readySince = 0;
-      if (run.readySince && now - run.readySince >= CFG.badgeHoldMs) {
-        run.latched = true;
-        // カードを2秒認識したらカメラを止める → 録画マークと緑の点が消える（演者へのサイン）。タップした時に起動し直す
-        if (settings.camOff) { stopCamera(); vision.reset(); run.streak = 0; }
-      }
+      if (run.readySince && now - run.readySince >= CFG.badgeHoldMs) run.latched = true;
     }
     setBadge(run.latched);
     procMs = procMs * 0.9 + (performance.now() - t0) * 0.1;
@@ -1856,7 +1867,7 @@ async function loadHomeFromStore() {
   if (!settings.home) { homeInfo = null; return; }
   try {
     const blob = await idb.get('home');
-    if (blob) await prepareHome(blob); else { settings.home = false; resetRun(); }
+    if (blob) await prepareHome(blob); else { settings.home = false; resetRun(); ensureCamera(); }
   } catch (e) { console.error(e); }
 }
 // 偽ホーム画面をタップ → タップした所からカメラ画面が開く（アプリが開く時の動き）
@@ -1946,7 +1957,7 @@ function showHomeDraft() {
   wrap.classList.remove('hidden');
   if (!draft.lineBadge) {
     mk.style.display = 'none';
-    hint.textContent = '起動するとこの画像を表示し、裏でカメラが動きます。カードを2秒認識するとカメラが止まり、画面上の録画マークと緑の点が消えます（これがサイン）。';
+    hint.textContent = '起動するとこの画像を表示します。カメラはタップするまで止めておくので、録画マークと緑の点は出ません。';
   } else if (draft.badge) {
     mk.style.display = ''; mk.style.left = (draft.badge.x * 100) + '%'; mk.style.top = (draft.badge.y * 100) + '%';
     hint.textContent = '赤い丸がLINEの位置です。カードを認識するとここに通知バッジが出ます。違う場合は画像のLINEアイコンをタップしてください。';
@@ -2042,6 +2053,7 @@ $('cancelBtn').addEventListener('click', closeSettings);
 
 // ======================= 起動 =======================
 document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') primed = false;      // 戻ってきたら許可を取り直す（本番中にダイアログを出さないため）
   if (document.visibilityState === 'visible') { lastFrameAt = performance.now(); resetRun(); ensureCamera(); requestWakeLock(); healViewport(true); layout(); }
 });
 window.addEventListener('pageshow', e => { if (e.persisted) { resetRun(); ensureCamera(); } });
@@ -2050,7 +2062,7 @@ layout();
 if (initGL()) {
   resetRun();
   loadHomeFromStore();
-  startCamera();
+  ensureCamera();
   requestWakeLock();
 }
 window.__cc = { run, vision, get settings() { return settings; }, CFG, findLineIcon, blobToImage };
