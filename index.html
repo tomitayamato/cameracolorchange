@@ -796,7 +796,7 @@ class Vision {
     const cx = this.fw / 2, cy = this.fh / 2, idx = [];
     for (let i = 0; i < EDGE_PTS.length; i++) if (this.st[i] === 2) idx.push(i);
     const m = idx.length; if (m < 6) return false;
-    const EPS = [1e-4, 1e-4, 1e-4, 0.02, 0.02, 0.05], MU = [25, 25, 25, 0.0025, 0.0025, 0.0006];
+    const EPS = [1e-4, 1e-4, 1e-4, 0.02, 0.02, 0.05], MU = this._mu;
     const r = new Float32Array(m), w = new Float32Array(m), J = new Float32Array(m * 6), u0 = new Float32Array(m), v0 = new Float32Array(m), ab = new Float32Array(m);
     for (let it = 0; it < 2; it++) {
       for (let k = 0; k < m; k++) {
@@ -843,6 +843,8 @@ class Vision {
     S = S || 1;
     const cx = this.fw / 2, cy = this.fh / 2, Rmin = S > 1 ? S + 1 : 2;
     const P = { R: P0.R.slice(), t: P0.t.slice() }, acc = [0, 0, 0, 0, 0, 0];
+    // 出発点への弱い縛り。輪郭が測れていない方向（隠れた辺の位置など）だけに効く
+    this._mu = [25, 25, 25, 0.0025, 0.0025, 0.0006];
     const rounds = tracking ? [R0, 4, 3, 2] : [R0, Math.max(5, Math.round(R0 * 0.5)), 4, 3, 2];
     for (let k = 0; k < rounds.length; k++) {
       const R = Math.max(Rmin, Math.round(rounds[k]));
@@ -996,12 +998,12 @@ class Vision {
       const R0 = this.age < 2 ? 18 : Math.round(clamp(7 + 0.5 * sp + 3 * this.lost, 7, 20));
       const wm = (this.Wt || 160) * 0.6;
       // 速く動いているときは輪郭がぶれて写る。速さから、ぼけ幅の見込みを決める
-      const S = sp >= 3 ? clamp(Math.round(0.35 * sp) + 1, 2, 6) : 1;
-      res = this.refine(pred, f, R0, wm, true, S);
-      if (res && !this.validate(res, f, true, wm)) res = null;
-      if (!res && S === 1) {                      // 急に動き出した → ぶれている前提でもう一度
-        res = this.refine(pred, f, 16, wm, true, 4);
-        if (res && !this.validate(res, f, true, wm)) res = null;
+      // まず、くっきり写っている前提（いちばん正確）で測る。それでうまく合わないときだけ、ぶれている前提で測り直す
+      const tryS = (P, R, S) => { const r = this.refine(P, f, R, wm, true, S); return r && this.validate(r, f, true, wm) ? r : null; };
+      res = tryS(pred, R0, 1);
+      if (!res || res.score < 0.5) {
+        const S = sp >= 4 ? clamp(Math.round(0.35 * sp) + 1, 2, 6) : (res ? 0 : 4);
+        if (S) { const r2 = tryS(pred, Math.max(R0, 12), S); if (r2 && (!res || r2.score > res.score + 0.1)) res = r2; }
       }
       if (!res && sp > 3) {                       // 急に止まった・向きを変えた → 予測なしでもう一度
         res = this.refine(this.pose, f, 20, wm, true, 1);
@@ -1020,8 +1022,9 @@ class Vision {
     if (res) {
       const jump = this.pose ? dist(centroid(res.corners), centroid(this.raw || res.corners)) : 0;
       if (this.pose && mode === '追跡') {
-        const v = [res.pose.t[0] - this.pose.t[0], res.pose.t[1] - this.pose.t[1], res.pose.t[2] - this.pose.t[2]];
-        this.vel = this.lost ? [0, 0, 0] : v;
+        // 速度は少しならして持つ（位置の細かい揺れを速度と見誤らないように）
+        const pv = this.vel;
+        this.vel = this.lost ? [0, 0, 0] : [0, 1, 2].map(k => 0.5 * pv[k] + 0.5 * (res.pose.t[k] - this.pose.t[k]));
       } else this.vel = [0, 0, 0];
       if (!this.pose || jump > 0.2 * Math.max(fw, fh)) { this.filters = null; this.tints = null; }
       this.pose = res.pose; this.lost = 0; this.age++;
@@ -1168,7 +1171,43 @@ class Vision {
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (src[i] && !occ[i] && S[i]) occ[i] = 255; }
       A.fill(0, y0 * w, (y1 + 1) * w); B.fill(0, y0 * w, (y1 + 1) * w);
     }
-    // 5) 境目を 3x3 でぼかす（この帯の中で、描画側が元映像の色を見て画素単位で指かどうかを決める）
+    // 5) カードの「後ろ」にある指は切り抜かない。
+    //    後ろの指の肌色はカードの縁の外側で止まっていて、縁の混ざった画素へ1〜2画素にじむだけ。
+    //    手前の指は縁から数mm以上カードの内側へ入り込む。→ 細いにじみを削り、残った「芯」につながる部分だけを残す
+    {
+      const A = this.tmp, B = this.tmp2, R = Math.max(1, Math.ceil(1.5 * pxPerMM));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) A[y * w + x] = occ[y * w + x] ? 1 : 0;
+      let src = A, dst = B;
+      for (let k = 0; k < R; k++) {
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+          const i = y * w + x;
+          dst[i] = src[i] & (x > x0 ? src[i - 1] : 0) & (x < x1 ? src[i + 1] : 0) & (y > y0 ? src[i - w] : 0) & (y < y1 ? src[i + w] : 0);
+        }
+        const t = src; src = dst; dst = t;
+      }
+      const inside = i => { const p = applyH(Hi, (i % w) + 0.5, ((i / w) | 0) + 0.5); return p[0] > 0 && p[0] < 1 && p[1] > 0 && p[1] < 1; };
+      // 芯（削っても残った、カードの内側の画素）から、カード内側のマスクをたどる
+      const keep = dst; qt = 0; qh = 0;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; keep[i] = 0; }
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (src[i] && inside(i)) { keep[i] = 1; queue[qt++] = i; } }
+      while (qh < qt) {
+        const i = queue[qh++], x = i % w, y = (i / w) | 0;
+        const nb = [x > x0 ? i - 1 : -1, x < x1 ? i + 1 : -1, y > y0 ? i - w : -1, y < y1 ? i + w : -1];
+        for (const j of nb) { if (j < 0 || keep[j] || !occ[j] || !inside(j)) continue; keep[j] = 1; queue[qt++] = j; }
+      }
+      // 縁をまたぐ所がぼけないよう、カードの外側へも少しだけ（3画素）広げる
+      for (let step = 0; step < 3; step++) {
+        const end = qt; let h0 = step === 0 ? 0 : qh; qh = end;
+        for (let k = h0; k < end; k++) {
+          const i = queue[k], x = i % w, y = (i / w) | 0;
+          const nb = [x > x0 ? i - 1 : -1, x < x1 ? i + 1 : -1, y > y0 ? i - w : -1, y < y1 ? i + w : -1];
+          for (const j of nb) { if (j < 0 || keep[j] || !occ[j]) continue; keep[j] = 1; queue[qt++] = j; }
+        }
+      }
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; occ[i] = keep[i] ? 255 : 0; }
+      A.fill(0, y0 * w, (y1 + 1) * w); B.fill(0, y0 * w, (y1 + 1) * w);
+    }
+    // 6) 境目を 3x3 でぼかす（この帯の中で、描画側が元映像の色を見て画素単位で指かどうかを決める）
     for (let y = Math.max(1, y0); y <= Math.min(h - 2, y1); y++) {
       for (let x = Math.max(1, x0); x <= Math.min(w - 2, x1); x++) {
         const i = y * w + x;
