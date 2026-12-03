@@ -662,6 +662,156 @@ class Vision {
       }
     }
   }
+  // 輪郭の直線から候補を作る。背景がカードの白より明るい／絵札で白い面が細い枠しかない、など
+  // 「白い領域」としては切り出せないカード用。平行な2本の直線を、カードの向かい合う2辺とみなす
+  proposeLines(out) {
+    const { cw: w, ch: h, Y, tmp: E } = this, N = w * h;
+    const NB = 60, diag = Math.ceil(Math.hypot(w, h)), NR = 2 * diag + 1;
+    if (!this._hacc || this._hacc.length !== NB * NR) {
+      this._hacc = new Uint16Array(NB * NR);
+      this._hcs = new Float32Array(NB); this._hsn = new Float32Array(NB);
+      for (let b = 0; b < NB; b++) { this._hcs[b] = Math.cos(b * Math.PI / NB); this._hsn[b] = Math.sin(b * Math.PI / NB); }
+    }
+    const acc = this._hacc, cs = this._hcs, sn = this._hsn;
+    acc.fill(0); E.fill(0);
+    // 1) 輪郭の画素（色の段差がその場でいちばん強い所）を拾い、向きごとに直線へ投票する。
+    //    明るさだけでなく色の違いも使う（黄色っぽい天井の前の白いカードは、明るさがほぼ同じで色だけが違う）
+    if (!this._hm || this._hm.length !== N) { this._hm = new Float32Array(N); this._ho = new Uint8Array(N); }
+    const Mg = this._hm, Or = this._ho, c3 = this.crgb, w4 = w * 4;
+    const te = Math.max(11, this.Gth * 0.9), te2 = te * te;
+    Mg.fill(0);
+    for (let y = 1; y < h - 1; y++) {
+      let i = y * w + 1, o = i * 4;
+      for (let x = 1; x < w - 1; x++, i++, o += 4) {
+        let jxx = 0, jyy = 0, jxy = 0;
+        for (let k = 0; k < 3; k++) {
+          const p = o + k;
+          const gx = (c3[p - w4 + 4] - c3[p - w4 - 4] + 2 * (c3[p + 4] - c3[p - 4]) + c3[p + w4 + 4] - c3[p + w4 - 4]) * 0.25;
+          const gy = (c3[p + w4 - 4] - c3[p - w4 - 4] + 2 * (c3[p + w4] - c3[p - w4]) + c3[p + w4 + 4] - c3[p - w4 + 4]) * 0.25;
+          jxx += gx * gx; jyy += gy * gy; jxy += gx * gy;
+        }
+        const m2 = jxx + jyy;
+        if (m2 < te2) continue;
+        Mg[i] = m2;
+        let ang = 0.5 * Math.atan2(2 * jxy, jxx - jyy); if (ang < 0) ang += Math.PI;   // 段差の向き（0〜180°）
+        Or[i] = Math.round(ang / Math.PI * NB) % NB;
+      }
+    }
+    for (let y = 2; y < h - 2; y++) {
+      let i = y * w + 2;
+      for (let x = 2; x < w - 2; x++, i++) {
+        const m = Mg[i]; if (!m) continue;
+        const b = Or[i], c = cs[b], s = sn[b];
+        const st = Math.abs(c) >= Math.abs(s) ? 1 : w;
+        if (m < Mg[i - st] || m <= Mg[i + st]) continue;
+        E[i] = b + 1;
+        for (let db = -1; db <= 1; db++) {
+          const bb = (b + db + NB) % NB;
+          acc[bb * NR + Math.round(x * cs[bb] + y * sn[bb]) + diag]++;
+        }
+      }
+    }
+    // 2) 票の多い直線を選ぶ（ほぼ同じ直線は1本にまとめる）
+    const minV = 12, pk = [];
+    for (let b = 0; b < NB; b++) {
+      const o = b * NR;
+      for (let r = 1; r < NR - 1; r++) { const v = acc[o + r]; if (v >= minV && v >= acc[o + r - 1] && v >= acc[o + r + 1]) pk.push([v, b, r - diag]); }
+    }
+    pk.sort((p, q) => q[0] - p[0]);
+    const lines = [];
+    for (const p of pk) {
+      let dup = false;
+      for (const q of lines) {
+        let db = Math.abs(p[1] - q[1]), rq = q[2];
+        if (db > NB / 2) { db = NB - db; rq = -rq; }            // 向きが一周すると距離の符号が反転する
+        if (db <= 2 && Math.abs(p[2] - rq) <= 4) { dup = true; break; }
+      }
+      if (!dup) { lines.push(p); if (lines.length >= 22) break; }
+    }
+    // 3) 直線の上で、実際に輪郭が続いている区間（線分）を取り出し、画素に合わせて直線を引き直す
+    //    指などで途切れた辺は、同じ直線の上の切れ端どうしをつないだものも線分として加える
+    const segs = [], xs = [], ys = [];
+    const addSeg = (k0, k1) => {
+      const n = k1 - k0, l = fitLine(xs.slice(k0, k1), ys.slice(k0, k1), n), ux = l.ny, uy = -l.nx;
+      let mx = 0, my = 0, t0 = 1e9, t1 = -1e9;
+      for (let k = k0; k < k1; k++) { mx += xs[k]; my += ys[k]; }
+      mx /= n; my /= n;
+      for (let k = k0; k < k1; k++) { const t = (xs[k] - mx) * ux + (ys[k] - my) * uy; if (t < t0) t0 = t; if (t > t1) t1 = t; }
+      segs.push({ ux, uy, a: [mx + ux * t0, my + uy * t0], b: [mx + ux * t1, my + uy * t1], len: t1 - t0 });
+    };
+    for (const ln of lines) {
+      const b = ln[1], c = cs[b], s = sn[b], rho = ln[2], runs = [];
+      let run = null;
+      for (let t = -diag; t <= diag; t++) {
+        const px = rho * c - t * s, py = rho * s + t * c;
+        let hit = false;
+        for (let k = 0; k < 3 && !hit; k++) {
+          const o = k === 0 ? 0 : (k === 1 ? -1 : 1);
+          const x = Math.round(px + o * c), y = Math.round(py + o * s);
+          if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) continue;
+          const e = E[y * w + x]; if (!e) continue;
+          let db = Math.abs(e - 1 - b); if (db > NB / 2) db = NB - db;
+          if (db <= 3) { hit = true; xs.push(x + 0.5); ys.push(y + 0.5); if (!run) run = { t0: t, t1: t, n: 0, k0: xs.length - 1 }; run.t1 = t; run.n++; run.k1 = xs.length; }
+        }
+        if (!hit && run && t - run.t1 > 3) { if (run.n >= 6) runs.push(run); run = null; }
+      }
+      if (run && run.n >= 6) runs.push(run);
+      for (const r of runs) if (r.n >= 10 && r.t1 - r.t0 >= 12) addSeg(r.k0, r.k1);
+      let cur = null;
+      for (const r of runs) {
+        if (cur && r.t0 - cur.t1 <= Math.min(40, 0.5 * (cur.t1 - cur.t0 + r.t1 - r.t0))) { cur.t1 = r.t1; cur.k1 = r.k1; cur.m = 1; continue; }
+        if (cur && cur.m && cur.t1 - cur.t0 >= 12) addSeg(cur.k0, cur.k1);
+        cur = { t0: r.t0, t1: r.t1, k0: r.k0, k1: r.k1, m: 0 };
+      }
+      if (cur && cur.m && cur.t1 - cur.t0 >= 12) addSeg(cur.k0, cur.k1);
+    }
+    if (segs.length > 32) { segs.sort((p, q) => q.len - p.len); segs.length = 32; }
+    this._segs = segs;
+    // 4) ほぼ平行な線分2本 → カードの長辺どうし／短辺どうしとみなして四角を作る
+    const push = (x, y, lx, ly, aa, bb, cover) => {
+      const af = 4 * aa * bb / N;
+      if (af < 0.004 || af > 0.75) return;
+      if (ly < 0 || (ly === 0 && lx < 0)) { lx = -lx; ly = -ly; }
+      const sx = ly, sy = -lx;
+      // 縁が白〜灰色（色味が少ない）でなければカードではない。その明るさを白さの基準にする
+      const lum = [];
+      for (const sb of BAND) {
+        const u = (sb[0] - 0.5) * 2 * bb, v = (sb[1] - 0.5) * 2 * aa;
+        const col = this.sampleRGB((x + sx * u + lx * v) * 2, (y + sy * u + ly * v) * 2); if (!col) continue;
+        const mx = Math.max(col[0], col[1], col[2]), mn = Math.min(col[0], col[1], col[2]);
+        if (mx - mn <= 0.3 * mx + 6) lum.push(0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2]);
+      }
+      if (lum.length < 0.4 * BAND.length) return;
+      const med = medianOf(lum, lum.length); if (med < 45) return;
+      const q = [[x - sx * bb - lx * aa, y - sy * bb - ly * aa], [x + sx * bb - lx * aa, y + sy * bb - ly * aa],
+                 [x + sx * bb + lx * aa, y + sy * bb + ly * aa], [x - sx * bb + lx * aa, y - sy * bb + ly * aa]].map(p => [p[0] * 2, p[1] * 2]);
+      out.push({ quad: q, T: Math.round(med * 0.95), pri: 1.5 + 0.6 * Math.min(1, cover), R0: clamp(Math.round(0.2 * bb * 2), 6, 10), line: true });
+    };
+    for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
+      const A = segs[i], B = segs[j];
+      let dot = A.ux * B.ux + A.uy * B.uy; const sg = dot < 0 ? -1 : 1; dot *= sg;
+      if (dot < 0.99) continue;                                  // 8°以上ずれていたら平行ではない
+      let ux = A.ux + sg * B.ux, uy = A.uy + sg * B.uy; const ul = Math.hypot(ux, uy); ux /= ul; uy /= ul;
+      const nx = -uy, ny = ux;
+      const pa0 = A.a[0] * ux + A.a[1] * uy, pa1 = A.b[0] * ux + A.b[1] * uy, pb0 = B.a[0] * ux + B.a[1] * uy, pb1 = B.b[0] * ux + B.b[1] * uy;
+      const ta0 = Math.min(pa0, pa1), ta1 = Math.max(pa0, pa1), tb0 = Math.min(pb0, pb1), tb1 = Math.max(pb0, pb1);
+      const na = ((A.a[0] + A.b[0]) * nx + (A.a[1] + A.b[1]) * ny) / 2, nb = ((B.a[0] + B.b[0]) * nx + (B.a[1] + B.b[1]) * ny) / 2;
+      const D = Math.abs(nb - na); if (D < 10) continue;
+      const U0 = Math.min(ta0, tb0), U1 = Math.max(ta1, tb1), ov = Math.min(ta1, tb1) - Math.max(ta0, tb0);
+      const la = ta1 - ta0, lb = tb1 - tb0, nc = (na + nb) / 2;
+      // side: 2本の線分に沿った方向の、カードの辺の長さ。long: その方向がカードの縦か
+      for (const long of [true, false]) {
+        const side = long ? D / ASPECT : D * ASPECT;
+        if (U1 - U0 > 1.12 * side || Math.min(la, lb) < 0.3 * side || Math.max(la, lb) < 0.5 * side || ov < 0.25 * side) continue;
+        const cover = (la + lb) / (2 * side);
+        const tcs = U1 - U0 >= 0.88 * side ? [(U0 + U1) / 2] : [U0 + side / 2, U1 - side / 2];   // 端が隠れているときは両方の寄せ方を試す
+        for (const tc of tcs) {
+          const x = ux * tc + nx * nc, y = uy * tc + ny * nc;
+          if (long) push(x, y, ux, uy, side / 2, D / 2, cover); else push(x, y, nx, ny, D / 2, side / 2, cover);
+        }
+      }
+    }
+  }
   acquire(f) {
     const cx = this.fw / 2, cy = this.fh / 2;
     this.prepareGlobal();
@@ -670,13 +820,14 @@ class Vision {
     // しきい値が多いときは、フレームごとに半分ずつ交互に試す（1フレームの処理時間を抑える）
     ths.ge.forEach((T, k) => { if (ths.ge.length <= 4 || (k + tick) % 2 === 0) this.proposeAt(T, 256, all); });
     for (const b of ths.bands) this.proposeAt(b[0], b[1], all);
+    this.proposeLines(all);
     all.sort((a, b) => b.pri - a.pri);
     // ほぼ同じ場所・大きさの候補は1つにまとめる
     const props = [];
     for (const p of all) {
       const c = centroid(p.quad), sz = dist(p.quad[0], p.quad[2]);
       let dup = false;
-      for (const o of props) if (dist(c, o.c) < 0.12 * sz && Math.abs(sz - o.sz) < 0.12 * sz && dist(p.quad[0], o.quad[0]) < 0.2 * sz) { dup = true; break; }
+      for (const o of props) if (!o.line === !p.line && dist(c, o.c) < 0.12 * sz && Math.abs(sz - o.sz) < 0.12 * sz && dist(p.quad[0], o.quad[0]) < 0.2 * sz) { dup = true; break; }
       if (!dup) { p.c = c; p.sz = sz; props.push(p); }
     }
     // 1フレームで試す数には上限がある。試しきれなかった分は次のフレームで続きから試す
@@ -689,8 +840,17 @@ class Vision {
       const P0 = poseFromQuad(p.quad, f, cx, cy);
       if (!P0 || P0.R[8] < 0.25) continue;
       const wm = p.T * 0.85;
-      const r = this.refine(P0, f, p.R0, wm, false, S);
-      if (r && this.validate(r, f, false, wm) && (!best || r.score > best.score)) { best = r; if (r.score > 0.8) break; }
+      let r = this.refine(P0, f, p.R0, wm, false, S);
+      if (r && !this.validate(r, f, false, wm)) r = null;
+      // 直線から作った候補は位置が正確で数も少ない。くっきり前提で合わなければ、輪郭がやわらかい前提でも試す（逆光のカードなど）
+      if (p.line && S === 1 && (!r || r.score < 0.75)) {
+        const r2 = this.refine(P0, f, p.R0, wm, false, 3);
+        if (r2 && this.validate(r2, f, false, wm) && (!r || r2.score > r.score)) r = r2;
+      }
+      // 直線から作った候補は「白さ」の基準がその四角自身なので、灰色やベージュの紙・額縁なども通りうる。
+      // カードだけが持つ特徴で確かめる：4辺すべてが合っていること、対角の2隅に数字とマークがあること
+      if (r && p.line && (r.nGood < 4 || !this.sparseFace(r.pose, f, r.inkT, true))) r = null;
+      if (r && (!best || r.score > best.score)) { best = r; if (r.score > 0.8) break; }
     }
     this.acqOff = best || k >= n ? 0 : start + k;
     return best;
@@ -905,13 +1065,14 @@ class Vision {
     // 縁の白さ（指で隠れている所は数えない）
     const cx = fw / 2, cy = fh / 2;
     let tot = 0, wh = 0;
+    const wl = this._wl || (this._wl = new Float32Array(BAND.length));
     for (const s of BAND) {
       const p = projPose(P, f, cx, cy, (s[0] - 0.5) * CFG.cardW, (s[1] - 0.5) * CFG.cardH);
       const col = this.sampleRGB(p[0], p[1]); if (!col) continue;
       if (isSkin(col[0], col[1], col[2])) continue;
       tot++;
-      const mx = Math.max(col[0], col[1], col[2]), mn = Math.min(col[0], col[1], col[2]);
-      if (mx - mn <= 0.3 * mx + 6 && 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2] >= whiteMin) wh++;
+      const mx = Math.max(col[0], col[1], col[2]), mn = Math.min(col[0], col[1], col[2]), yy = 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2];
+      if (mx - mn <= 0.3 * mx + 6 && yy >= whiteMin) { wl[wh++] = yy; }
     }
     r.band = tot ? wh / tot : 0;
     if (tot >= 6 ? wh < tot * 0.5 : !tracking) return 'v9';
@@ -925,9 +1086,44 @@ class Vision {
         const mx = Math.max(col[0], col[1], col[2]), mn = Math.min(col[0], col[1], col[2]);
         if (!(mx - mn <= 0.3 * mx + 6 && 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2] >= whiteMin)) cn++;
       }
-      if (ct >= 10 && cn / ct < 0.08) return 'v10';
+      // 中央が白いときは、A や 2 のような余白の多いカードかどうかを見る（sparseFace）
+      r.inkT = Math.max(whiteMin, 0.8 * medianOf(wl, wh));
+      if (ct >= 10 && cn / ct < 0.08 && !this.sparseFace(P, f, r.inkT)) return 'v10';
     }
     return '';
+  }
+  // 余白の多いカード（A・2など）か：①対角の2隅に数字とマーク（インデックス）がある ②面のどこかに絵柄のかたまりがある。
+  // 白い紙・シャツの縞・照明などはどちらかを満たさない。inkT: これより暗ければ「白以外」。指で隠れた隅は、反対の隅にあれば認める
+  sparseFace(P, f, inkT, marksOnly) {
+    const cx = this.fw / 2, cy = this.fh / 2;
+    const isInk = (u, v) => {
+      const p = projPose(P, f, cx, cy, (u - 0.5) * CFG.cardW, (v - 0.5) * CFG.cardH);
+      const col = this.sampleRGB(p[0], p[1]); if (!col) return -1;
+      if (isSkin(col[0], col[1], col[2])) return -1;
+      const mx = Math.max(col[0], col[1], col[2]), mn = Math.min(col[0], col[1], col[2]);
+      return (mx - mn <= 0.3 * mx + 6 && 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2] >= inkT) ? 0 : 1;
+    };
+    // 隅のインデックス：0=左上 1=右上 2=右下 3=左下。戻り値 1=ある 0=ない -1=指などで見えない
+    const zone = k => {
+      let n = 0, ink = 0;
+      for (let a = 0; a < 5; a++) for (let b = 0; b < 8; b++) {
+        let u = 0.035 + a * 0.105 / 4, v = 0.045 + b * 0.165 / 7;
+        if (k === 1 || k === 2) u = 1 - u;
+        if (k >= 2) v = 1 - v;
+        const r = isInk(u, v); if (r < 0) continue;
+        n++; ink += r;
+      }
+      return n < 24 ? -1 : (ink >= 3 && ink <= 0.75 * n ? 1 : 0);
+    };
+    const z = [zone(0), zone(1), zone(2), zone(3)];
+    const diag = (a, b) => (z[a] === 1 && z[b] !== 0) || (z[b] === 1 && z[a] !== 0);
+    if (!diag(0, 2) && !diag(1, 3)) return false;
+    if (marksOnly) return true;
+    // 絵柄のかたまり：約2mm間隔で見て、縦横2×2点がそろって白以外の所がある（細い線は数えない）
+    const GU = 25, GV = 37, ink = this._ink || (this._ink = new Int8Array(GU * GV));
+    for (let b = 0, k = 0; b < GV; b++) for (let a = 0; a < GU; a++, k++) ink[k] = isInk(0.1 + a * 0.8 / (GU - 1), 0.07 + b * 0.86 / (GV - 1));
+    for (let b = 0; b < GV - 1; b++) for (let a = 0, k = b * GU; a < GU - 1; a++, k++) if (ink[k] === 1 && ink[k + 1] === 1 && ink[k + GU] === 1 && ink[k + GU + 1] === 1) return true;
+    return false;
   }
   // 縁の白の色（四隅ごと）を測る → 偽カードの明るさ・色味を合わせる
   measure(P, f) {
@@ -1014,7 +1210,8 @@ class Vision {
     }
     // 追えなかった／当てはまりが怪しい → 全体から探し直して良い方を採る。
     // そこそこの当てはまりでも、ときどき探し直す（別の物をカードと思い込んで居座らないように）
-    if (!res || res.score < 0.55 || (res.score < 0.7 && ++this.recheck >= 10)) {
+    // 見つけた直後の1.5秒ほどは、当てはまりが良くても何度か探し直す（最初にカードの一部や別の物をつかんでしまっても、すぐ本物へ移れるように）
+    if (!res || res.score < 0.55 || (res.score < 0.7 && ++this.recheck >= 10) || (this.age < 45 && this.age % 8 === 4)) {
       this.recheck = 0;
       const g = this.acquire(f);
       if (g && (!res || g.score > res.score + 0.1)) { res = g; mode = '発見'; }
