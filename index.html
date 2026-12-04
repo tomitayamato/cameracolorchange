@@ -264,9 +264,9 @@ const CFG = {
   insetSoft: 1.6,        // 本物の縁から偽カードへ、なめらかに切り替える幅(mm)
   holdFrames: 10,        // 一瞬見失っても偽カードを保持するフレーム数（その間は動きを予測して追う）
   bootMaxMs: 800,        // 起動時、カードが見つからなくても映像を出すまでの最大待ち時間
-  waitCardMs: 3000,      // 「カードが映るまで黒い画面で待つ」がONのときの最大待ち時間
+  waitCardMs: Infinity,  // カードを認識するまで黒い画面で待つ時間の上限。Infinity＝認識できるまで映像を出さない（本物のカードが先に映る事故を防ぐ）
   badgeHoldMs: 2000,     // この時間カードを認識し続けたら LINE に通知バッジ（演者へのサイン）
-  bootNeedFrames: 2,     // 起動時、この回数連続で認識できたら映像を出す
+  bootNeedFrames: 3,     // 起動時、この回数連続で認識できたら映像を出す
   focalK: 0.70,          // カメラの焦点距離の初期値（長辺に対する比）。使っているうちに自動で合わせる
   euro: { minCutoff: 4.0, beta: 2.0, dCutoff: 5.0 },  // 揺れ止めフィルタ（px単位）。輪郭がよく測れているとき：ほぼ素通しで遅れなく追う
   holdK: 8,              // 測れない辺があるとき、前の姿勢への縛りを何倍にするか（大きいほど揺れないが、傾きの変化への追従は遅くなる）
@@ -487,7 +487,7 @@ class Vision {
   }
   reset() {
     this.pose = null; this.vel = [0, 0, 0]; this.lost = 0; this.Wt = 0; this.tints = null;
-    this.pts = null; this.raw = null; this.filters = null; this.skinN = null; this.info = null; this.age = 0; this.recheck = 0; this.lastS = 0; this.muK = 1;
+    this.pts = null; this.raw = null; this.filters = null; this.skinN = null; this.info = null; this.age = 0; this.recheck = 0; this.lastS = 0; this.muK = 1; this.bg = null;
   }
   resize(fw, fh) {
     this.fw = fw; this.fh = fh;
@@ -871,17 +871,9 @@ class Vision {
       }
     }
   }
-  acquire(f) {
-    const cx = this.fw / 2, cy = this.fh / 2;
-    this.prepareGlobal();
-    const all = [];
-    const ths = this.thresholds(), tick = this.acqTick = (this.acqTick || 0) + 1;
-    // しきい値が多いときは、フレームごとに半分ずつ交互に試す（1フレームの処理時間を抑える）
-    ths.ge.forEach((T, k) => { if (ths.ge.length <= 4 || (k + tick) % 2 === 0) this.proposeAt(T, 256, all); });
-    for (const b of ths.bands) this.proposeAt(b[0], b[1], all);
-    this.proposeLines(all);
+  // ほぼ同じ場所・大きさの候補は1つにまとめる（優先度の高い順）
+  dedupe(all) {
     all.sort((a, b) => b.pri - a.pri);
-    // ほぼ同じ場所・大きさの候補は1つにまとめる
     const props = [];
     for (const p of all) {
       const c = centroid(p.quad), sz = dist(p.quad[0], p.quad[2]);
@@ -889,31 +881,77 @@ class Vision {
       for (const o of props) if (!o.line === !p.line && dist(c, o.c) < 0.12 * sz && Math.abs(sz - o.sz) < 0.12 * sz && dist(p.quad[0], o.quad[0]) < 0.2 * sz) { dup = true; break; }
       if (!dup) { p.c = c; p.sz = sz; props.push(p); }
     }
+    return props;
+  }
+  // 候補1つを輪郭に合わせて確かめる。カードと認められれば結果を、だめなら null を返す
+  tryProp(p, f, S) {
+    const P0 = poseFromQuad(p.quad, f, this.fw / 2, this.fh / 2);
+    if (!P0 || P0.R[8] < 0.25) return null;
+    const wm = p.T * 0.85;
+    const r0 = this.refine(P0, f, p.R0, wm, false, S);
+    let r = r0 && this.validate(r0, f, false, wm) ? r0 : null;
+    // くっきり前提で合わなければ、輪郭がやわらかい前提でも試す（逆光のカードなど）。
+    // 直線から作った候補は位置が正確で数も少ないので必ず、白い領域からの候補は2辺以上が合っていた惜しいものだけ
+    if (S === 1 && (p.line ? (!r || r.score < 0.75) : (!r && r0 && r0.nGood >= 2))) {
+      const r2 = this.refine(P0, f, p.R0, wm, false, 3);
+      if (r2 && this.validate(r2, f, false, wm) && (!r || r2.score > r.score)) r = r2;
+    }
+    // 直線から作った候補は「白さ」の基準がその四角自身なので、灰色やベージュの紙・額縁なども通りうる。
+    // カードだけが持つ特徴で確かめる：4辺すべてが合っていること、対角の2隅に数字とマークがあること
+    if (r && p.line && (r.nGood < 4 || !this.sparseFace(r.pose, f, r.inkT, true))) r = null;
+    return r;
+  }
+  acquire(f) {
+    this.bg = null;
+    this.prepareGlobal();
+    const all = [];
+    const ths = this.thresholds(), tick = this.acqTick = (this.acqTick || 0) + 1;
+    // しきい値が多いときは、フレームごとに半分ずつ交互に試す（1フレームの処理時間を抑える）
+    ths.ge.forEach((T, k) => { if (ths.ge.length <= 4 || (k + tick) % 2 === 0) this.proposeAt(T, 256, all); });
+    for (const b of ths.bands) this.proposeAt(b[0], b[1], all);
+    this.proposeLines(all);
+    const props = this.dedupe(all);
     // 1フレームで試す数には上限がある。試しきれなかった分は次のフレームで続きから試す
     const n = props.length, t0 = performance.now(), S = (tick >> 1) % 3 === 2 ? 3 : 1;   // 3回に1回は、ぶれて写っている前提で探す
     let best = null, k = 0;
     const start = n ? (this.acqOff || 0) % n : 0;
     for (; k < n; k++) {
       if (k >= 24 || (k >= 5 && performance.now() - t0 > 10)) break;
-      const p = props[(start + k) % n];
-      const P0 = poseFromQuad(p.quad, f, cx, cy);
-      if (!P0 || P0.R[8] < 0.25) continue;
-      const wm = p.T * 0.85;
-      const r0 = this.refine(P0, f, p.R0, wm, false, S);
-      let r = r0 && this.validate(r0, f, false, wm) ? r0 : null;
-      // くっきり前提で合わなければ、輪郭がやわらかい前提でも試す（逆光のカードなど）。
-      // 直線から作った候補は位置が正確で数も少ないので必ず、白い領域からの候補は2辺以上が合っていた惜しいものだけ
-      if (S === 1 && (p.line ? (!r || r.score < 0.75) : (!r && r0 && r0.nGood >= 2))) {
-        const r2 = this.refine(P0, f, p.R0, wm, false, 3);
-        if (r2 && this.validate(r2, f, false, wm) && (!r || r2.score > r.score)) r = r2;
-      }
-      // 直線から作った候補は「白さ」の基準がその四角自身なので、灰色やベージュの紙・額縁なども通りうる。
-      // カードだけが持つ特徴で確かめる：4辺すべてが合っていること、対角の2隅に数字とマークがあること
-      if (r && p.line && (r.nGood < 4 || !this.sparseFace(r.pose, f, r.inkT, true))) r = null;
+      const r = this.tryProp(props[(start + k) % n], f, S);
       if (r && (!best || r.score > best.score)) { best = r; if (r.score > 0.8) break; }
     }
     this.acqOff = best || k >= n ? 0 : start + k;
     return best;
+  }
+  // 追跡中の「探し直し」用。acquire と同じことを数フレームに分けて少しずつ行う
+  // （1フレームでまとめて行うと20ms以上かかり、そのフレームだけ映像が引っかかって見える）。
+  // minScore を超える候補が見つかった時点でその結果を返す。まだ途中・見つからずに終わったときは null
+  acquireBg(f, minScore) {
+    let b = this.bg;
+    if (!b) b = this.bg = { stage: 0, all: [], props: null, k: 0, list: null };
+    const t0 = performance.now();
+    if (b.stage === 0) {          // 白い領域からの候補：1フレームにしきい値2つずつ
+      this.prepareGlobal();
+      if (!b.list) { const ths = this.thresholds(); b.list = ths.ge.map(T => [T, 256]).concat(ths.bands); }
+      for (let n = 0; n < 2 && b.list.length; n++) { const t = b.list.shift(); this.proposeAt(t[0], t[1], b.all); }
+      if (!b.list.length) b.stage = 1;
+      return null;
+    }
+    if (b.stage === 1) {          // 直線からの候補
+      this.prepareGlobal();
+      this.proposeLines(b.all);
+      b.props = this.dedupe(b.all); b.all = null; b.stage = 2;
+      return null;
+    }
+    // 候補を1フレームに少しずつ確かめる（今のフレームの映像で測るので、結果は今の位置）
+    const n = Math.min(b.props.length, 24);
+    while (b.k < n) {
+      const r = this.tryProp(b.props[b.k++], f, 1);
+      if (r && r.score > minScore) { this.bg = null; return r; }
+      if (performance.now() - t0 > 3) break;
+    }
+    if (b.k >= n) this.bg = null;
+    return null;
   }
 
   // ---------- 輪郭を測る ----------
@@ -1288,33 +1326,36 @@ class Vision {
       }
       // 測れていない辺があるまま追っているときは、ときどき「その辺が少し内側／外側にある」と仮定した位置からも測り直す。
       // 見えにくかった辺（明るい壁や照明を背にした辺）が見つかれば、そちらへ移る（縛りを強めたぶん、ずれた位置に居座らないように）
-      if (res && res.nGood < 4 && (this.wideTick = (this.wideTick || 0) + 1) % 6 === 0) {
-        const k = this.muK, q0 = res.corners; this.muK = 1;
-        let bestAlt = null;
-        for (let e = 0; e < 4; e++) {
-          if (res.good[e]) continue;
+      // 1フレームに試すのは1通りだけ（まとめて試すと、そのフレームだけ処理が重くなって映像がカクつく）。指や画面の外で隠れている辺は対象外
+      if (res && res.nGood < 4) {
+        const alts = [];
+        for (let e = 0; e < 4; e++) if (!res.good[e] && res.elig[e] > 0.5 * EDGE_N[e]) for (const fr of [-0.1, 0.05, -0.05, 0.1]) alts.push([e, fr]);
+        const tick = this.wideTick = (this.wideTick || 0) + 1;
+        if (alts.length && tick % 2 === 0) {
+          const [e, fr] = alts[(tick >> 1) % alts.length], q0 = res.corners, q = q0.map(p => p.slice());
           const a = q0[e], b = q0[(e + 1) % 4], a0 = q0[(e + 3) % 4], b0 = q0[(e + 2) % 4];
-          for (const fr of [-0.1, -0.05, 0.05, 0.1]) {
-            const q = q0.map(p => p.slice());
-            q[e] = [a[0] + (a[0] - a0[0]) * fr, a[1] + (a[1] - a0[1]) * fr];
-            q[(e + 1) % 4] = [b[0] + (b[0] - b0[0]) * fr, b[1] + (b[1] - b0[1]) * fr];
-            const P1 = poseFromQuad(q, f, cx, cy);
-            const r3 = P1 && P1.R[8] >= 0.25 ? tryS(P1, 6, Math.max(res.S, 3)) : null;
-            if (r3 && r3.nGood > res.nGood && r3.score > res.score + 0.05 && (!bestAlt || r3.score > bestAlt.score)) bestAlt = r3;
-          }
+          q[e] = [a[0] + (a[0] - a0[0]) * fr, a[1] + (a[1] - a0[1]) * fr];
+          q[(e + 1) % 4] = [b[0] + (b[0] - b0[0]) * fr, b[1] + (b[1] - b0[1]) * fr];
+          const k = this.muK; this.muK = 1;
+          const P1 = poseFromQuad(q, f, cx, cy);
+          const r3 = P1 && P1.R[8] >= 0.25 ? tryS(P1, 6, Math.max(res.S, 3)) : null;
+          this.muK = k;
+          if (r3 && r3.nGood > res.nGood && r3.score > res.score + 0.05) res = r3;
         }
-        this.muK = k;
-        if (bestAlt) res = bestAlt;
       }
       if (res) mode = '追跡';
     }
     // 追えなかった／当てはまりが怪しい → 全体から探し直して良い方を採る。
     // そこそこの当てはまりでも、ときどき探し直す（別の物をカードと思い込んで居座らないように）
     // 見つけた直後の1.5秒ほどは、当てはまりが良くても何度か探し直す（最初にカードの一部や別の物をつかんでしまっても、すぐ本物へ移れるように）
-    if (!res || res.score < 0.55 || (res.score < 0.7 && ++this.recheck >= 10) || (this.age < 45 && this.age % 8 === 4)) {
-      this.recheck = 0;
+    if (!res) {
       const g = this.acquire(f);
-      if (g && (!res || g.score > res.score + 0.1)) { res = g; mode = '発見'; }
+      if (g) { res = g; mode = '発見'; }
+    } else if (this.bg || res.score < 0.55 || (res.score < 0.7 && ++this.recheck >= 10) || (this.age < 45 && this.age % 8 === 4)) {
+      // 追えているときの探し直しは、数フレームに分けて少しずつ（映像を引っかからせない）
+      this.recheck = 0;
+      const g = this.acquireBg(f, res.score + 0.1);
+      if (g) { res = g; mode = '発見'; }
     }
     if (res) {
       const jump = this.pose ? dist(centroid(res.corners), centroid(this.raw || res.corners)) : 0;
