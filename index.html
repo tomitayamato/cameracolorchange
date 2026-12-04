@@ -83,6 +83,21 @@
   #fbtn { left: 34px; top: 32px; font: italic 500 25px/1 "Times New Roman", Times, serif; color: #fff; padding-bottom: 3px; }
   #dots { right: 36px; top: 34px; width: 44px; height: 44px; box-shadow: inset 0 0 0 1.5px #ffd60a; }
   #thumb { left: 34px; top: 129px; overflow: hidden; background: radial-gradient(circle at 40% 35%, #4a4a4d, #232325 70%); background-size: cover; background-position: center; }
+  #cardSlots { display: flex; gap: 10px; justify-content: center; margin: 12px 0 2px; }
+  .cardSlot { width: 62px; height: 87px; border-radius: 5px; background: #fff center / 100% 100% no-repeat; box-shadow: 0 0 0 1px rgba(255,255,255,.18);
+    display: flex; align-items: center; justify-content: center; color: #8e8e93; font-size: 26px; position: relative; }
+  .cardSlot.empty { background: #2c2c2e; }
+  .cardSlot.on { box-shadow: 0 0 0 3px #ffd60a; }
+  .cardSlot.on::after { content: "使用中"; position: absolute; left: 0; right: 0; bottom: -20px; text-align: center; font-size: 11px; color: #ffd60a; }
+  #cardFile { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  #cardEd { position: absolute; inset: 0; z-index: 50; background: #000; display: flex; flex-direction: column; box-sizing: border-box; touch-action: none;
+    padding: calc(max(env(safe-area-inset-top), 20px) + 8px) 12px calc(max(env(safe-area-inset-bottom), 16px) + 8px); -webkit-user-select: none; user-select: none; }
+  #cardEdMsg { color: #fff; font-size: 15px; line-height: 1.5; text-align: center; padding: 0 4px 10px; }
+  #cardEdStage { flex: 1; min-height: 0; position: relative; }
+  #cardEdCv { position: absolute; left: 0; top: 0; touch-action: none; }
+  #cardEdLoupe { position: absolute; top: 0; width: 132px; height: 132px; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 2px 12px rgba(0,0,0,.6); pointer-events: none; display: none; }
+  #cardEd .btnrow { margin-top: 12px; }
+  #cardEdOk { background: #0a84ff; color: #fff; font-weight: 600; }
   #thumbPrev { width: 64px; height: 64px; border-radius: 50%; margin: 10px auto 0; background: radial-gradient(circle at 40% 35%, #4a4a4d, #232325 70%); background-size: cover; background-position: center; }
   #flip { right: 34px; top: 129px; }
   #shutter { position: absolute; left: 50%; top: 16.5px; width: 79px; height: 79px; margin-left: -39.5px; border-radius: 50%; background: #2c2c2e;
@@ -156,6 +171,15 @@
   <video id="video" playsinline webkit-playsinline muted autoplay></video>
   <div id="msg" class="hidden"></div>
 
+  <div id="cardEd" class="hidden">
+    <div id="cardEdMsg"></div>
+    <div id="cardEdStage"><canvas id="cardEdCv"></canvas><canvas id="cardEdLoupe" width="264" height="264"></canvas></div>
+    <div class="btnrow">
+      <button id="cardEdCancel" class="smallbtn" type="button">キャンセル</button>
+      <button id="cardEdRot" class="smallbtn" type="button">上下を逆に</button>
+      <button id="cardEdOk" class="smallbtn" type="button">決定</button>
+    </div>
+  </div>
   <div id="settings" class="hidden">
     <h1>設定</h1>
     <div class="group">
@@ -176,6 +200,16 @@
           <button id="thumbDel" class="smallbtn" type="button">使わない</button>
         </div>
         <div class="hint">本物のカメラでは、最後に撮った写真がここに出ます。写真の中央が丸く切り抜かれます。</div>
+      </div>
+      <div class="row col">
+        <div class="label">フェイクカードの設定</div>
+        <div id="cardSlots"><div class="cardSlot"></div><div class="cardSlot"></div><div class="cardSlot"></div><div class="cardSlot"></div></div>
+        <input type="file" id="cardFile" accept="image/*">
+        <div class="btnrow" style="margin-top:26px">
+          <button id="cardRetake" class="smallbtn" type="button">撮り直す</button>
+          <button id="cardDel" class="smallbtn" type="button">この枠を消す</button>
+        </div>
+        <div class="hint" id="cardHint"></div>
       </div>
     </div>
     <div class="group">
@@ -1082,6 +1116,12 @@ class Vision {
     } else {
       if (r.score < 0.6) return 'v6';
       if (r.nSolid < 3) return 'v7';                                 // 見つけるときは3辺以上がはっきり見えていること
+      // カードは必ず縦に持つ。長辺が画面の縦から40°以上傾いた四角（横向きの半分サイズの誤認識など）では始めない。
+      // 見つけた後の追跡には掛けないので、認識後にカードを回しても追い続ける
+      if (this.upright !== false) {
+        const dx = q[3][0] + q[2][0] - q[0][0] - q[1][0], dy = q[3][1] + q[2][1] - q[0][1] - q[1][1];
+        if (Math.abs(dx) > Math.abs(dy) * 0.84) return 'v11';
+      }
     }
     // 縁の白さ（指で隠れている所は数えない）
     const cx = fw / 2, cy = fh / 2;
@@ -1437,7 +1477,7 @@ class Vision {
 }
 // ==== CORE END ====
 const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false, waitCard: true, fade: 0, edge: 0, home: false, badge: null,
-  camOff: true, lineBadge: false, fingerFront: false, grid: true };
+  camOff: true, lineBadge: false, fingerFront: false, grid: true, cardSel: 0 };
 // 設定画面から外した項目。保存済みの古い値があっても必ずこの値で動かす
 const FIXED = { fromDetect: false, debug: false, waitCard: true, camOff: true, lineBadge: false, fingerFront: false };
 const STORE_KEY = 'cardcam.settings.v1', FOCAL_KEY = 'cardcam.focal.v1';
@@ -1552,6 +1592,19 @@ const video = $('video'), glCanvas = $('gl'), dbgCanvas = $('dbg'), preview = $(
 const dctx = dbgCanvas.getContext('2d');
 const gl = glCanvas.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: false });
 let prog, U = {}, texVideo, texCard, texOcc;
+let defaultCardImg = null, customCard = null;   // 偽カードの絵：標準（ハートの2）と、設定で写真から作ったもの
+function uploadCardTex(src) {
+  if (!gl || !texCard || !src) return;
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 1024;              // 2のべき乗（ミップマップ用）
+  const c2 = cv.getContext('2d');
+  c2.imageSmoothingEnabled = true; c2.imageSmoothingQuality = 'high';
+  c2.drawImage(src, 0, 0, cv.width, cv.height);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texCard);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.activeTexture(gl.TEXTURE0);
+}
 
 function initGL() {
   if (!gl) { showMsg('この端末ではWebGLが使えません'); return false; }
@@ -1590,16 +1643,7 @@ function initGL() {
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   const cardImg = new Image();
-  cardImg.onload = () => {
-    const cv = document.createElement('canvas');
-    cv.width = 512; cv.height = 1024;
-    const c2 = cv.getContext('2d');
-    c2.imageSmoothingEnabled = true; c2.imageSmoothingQuality = 'high';
-    c2.drawImage(cardImg, 0, 0, cv.width, cv.height);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texCard);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
-    gl.generateMipmap(gl.TEXTURE_2D);
-  };
+  cardImg.onload = () => { defaultCardImg = cardImg; uploadCardTex(customCard || cardImg); };
   cardImg.src = CARD_IMG;
   gl.activeTexture(gl.TEXTURE2); texOcc = mk();
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -2219,6 +2263,192 @@ $('thumbFile').addEventListener('change', async e => {
   } catch (err) { console.error(err); }
 });
 $('thumbDel').addEventListener('click', () => { draftThumb = { blob: null, changed: true }; showThumbIn($('thumbPrev'), null, 'url'); });
+// ======================= フェイクカード（写真から作る） =======================
+const CARD_TW = 630, CARD_TH = 880;       // 保存する絵の大きさ（カードの縦横比そのまま）
+let draftCards = null;                    // 設定画面を開いている間の下書き：保存枠3つ分の [{ blob, changed }]
+let cardTarget = 0;                       // いま写真を入れようとしている枠（1〜3）
+function showCardSlots() {
+  const sel = draft.cardSel | 0;
+  [...$('cardSlots').children].forEach((el, i) => {
+    const b = i ? draftCards[i - 1].blob : null;
+    if (el.dataset.url) { URL.revokeObjectURL(el.dataset.url); delete el.dataset.url; }
+    if (i === 0) el.style.backgroundImage = `url("${CARD_IMG}")`;
+    else if (b) { const u = URL.createObjectURL(b); el.dataset.url = u; el.style.backgroundImage = `url("${u}")`; }
+    else el.style.backgroundImage = '';
+    el.textContent = i && !b ? '＋' : '';
+    el.classList.toggle('empty', !!i && !b);
+    el.classList.toggle('on', sel === i);
+  });
+  $('cardRetake').style.visibility = $('cardDel').style.visibility = sel ? '' : 'hidden';
+  $('cardHint').textContent = 'タップしたカードを偽カードとして表示します。左端はハートの2です。「＋」をタップすると、見せたいカードの写真を撮って保存できます（3枚まで）。' +
+    '明るい場所で真上から撮ってください。暗い色の机に置くと、四隅を自動で見つけやすくなります。';
+}
+[...$('cardSlots').children].forEach((el, i) => el.addEventListener('click', () => {
+  if (!draftCards) return;
+  if (i && !draftCards[i - 1].blob) { cardTarget = i; $('cardFile').click(); return; }
+  draft.cardSel = i; showCardSlots();
+}));
+$('cardRetake').addEventListener('click', () => { if (draft.cardSel) { cardTarget = draft.cardSel; $('cardFile').click(); } });
+async function applyCard(blob) {
+  if (!blob) { customCard = null; uploadCardTex(defaultCardImg); return; }
+  const im = await blobToImage(blob);
+  customCard = im; uploadCardTex(im);
+}
+if (settings.cardSel) idb.get('card' + settings.cardSel).then(b => { if (b) applyCard(b).catch(() => {}); }).catch(() => {});
+
+// 写真の中からカードの四隅を探す（カメラ用の認識エンジンをそのまま使う）。見つからなければ null
+function detectCardQuad(src) {
+  try {
+    const sc = CFG.fineLong / Math.max(src.width, src.height), w = Math.round(src.width * sc), h = Math.round(src.height * sc);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(src, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data;
+    const v = new Vision(); v.upright = false; v.resize(w, h);
+    let q = null, n = 0;
+    for (let i = 0; i < 30 && n < 4; i++) { v.process(d, 1000 + i * 33); if (v.pose && !v.lost && v.raw) { q = v.raw; n++; } }
+    if (!q) return null;
+    q = q.map(p => [p[0] / sc, p[1] / sc]);
+    // 上の辺が写真の上側に来る向きにそろえる
+    if (q[0][1] + q[1][1] > q[2][1] + q[3][1]) q = [q[2], q[3], q[0], q[1]];
+    return q;
+  } catch (e) { console.error(e); return null; }
+}
+// 四隅で囲んだ部分を、まっすぐな長方形に引き伸ばして切り出す。あわせて白い所が白になるよう明るさと色をそろえる
+function rectifyCard(src, q) {
+  const W = CARD_TW, H = CARD_TH, m = homography([[0, 0], [W, 0], [W, H], [0, H]], q);
+  if (!m) return null;
+  const sw = src.width, sh = src.height;
+  const sd = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, sw, sh).data;
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
+  const ox = out.getContext('2d'), id = ox.createImageData(W, H), od = id.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const p = applyH(m, x + 0.5, y + 0.5);
+    const fx = clamp(p[0] - 0.5, 0, sw - 1.001), fy = clamp(p[1] - 0.5, 0, sh - 1.001);
+    const x0 = fx | 0, y0 = fy | 0, ax = fx - x0, ay = fy - y0;
+    const a = (y0 * sw + x0) * 4, b = a + 4, c = a + sw * 4, e = c + 4, o = (y * W + x) * 4;
+    for (let k = 0; k < 3; k++) od[o + k] = (sd[a + k] * (1 - ax) + sd[b + k] * ax) * (1 - ay) + (sd[c + k] * (1 - ax) + sd[e + k] * ax) * ay;
+    od[o + 3] = 255;
+  }
+  // 縁の白い帯（端から2〜4.5mm、角の数字のあたりは除く）で、上下左右それぞれの「白」を測る
+  const mmx = W / CFG.cardW, mmy = H / CFG.cardH;
+  const white = (x0, y0, x1, y1) => {
+    const v = [[], [], []];
+    for (let y = Math.round(y0); y < y1; y += 2) for (let x = Math.round(x0); x < x1; x += 2) { const o = (y * W + x) * 4; v[0].push(od[o]); v[1].push(od[o + 1]); v[2].push(od[o + 2]); }
+    return v.map(a => { a.sort((p, r) => p - r); return Math.max(40, a[Math.floor(a.length * 0.6)] || 255); });
+  };
+  const wT = white(16 * mmx, 2 * mmy, W - 16 * mmx, 4.5 * mmy), wB = white(16 * mmx, H - 4.5 * mmy, W - 16 * mmx, H - 2 * mmy);
+  const wL = white(2 * mmx, 24 * mmy, 4.5 * mmx, H - 24 * mmy), wR = white(W - 4.5 * mmx, 24 * mmy, W - 2 * mmx, H - 24 * mmy);
+  // 場所ごとの白（左右・上下のなだらかな明るさの差）で割って、白を 250 にそろえる。暗い写真でも持ち上げすぎない
+  for (let y = 0; y < H; y++) { const v = y / (H - 1);
+    for (let x = 0; x < W; x++) { const u = x / (W - 1), o = (y * W + x) * 4;
+      for (let k = 0; k < 3; k++) {
+        const wv = 0.5 * (wL[k] + (wR[k] - wL[k]) * u) + 0.5 * (wT[k] + (wB[k] - wT[k]) * v);
+        od[o + k] = Math.min(255, od[o + k] * Math.min(3, 250 / wv));
+      } } }
+  ox.putImageData(id, 0, 0);
+  return out;
+}
+
+// ---- 四隅の手直し画面 ----
+const cardEd = { src: null, q: null, sc: 1, drag: null };
+function cardEdLayout() {
+  const st = $('cardEdStage'), cv = $('cardEdCv'), dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const aw = st.clientWidth, ah = st.clientHeight, sc = Math.min(aw / cardEd.src.width, ah / cardEd.src.height);
+  const w = Math.round(cardEd.src.width * sc), h = Math.round(cardEd.src.height * sc);
+  cv.style.width = w + 'px'; cv.style.height = h + 'px'; cv.style.left = Math.round((aw - w) / 2) + 'px'; cv.style.top = Math.round((ah - h) / 2) + 'px';
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  cardEd.sc = sc; cardEd.dpr = dpr;
+}
+function cardEdDraw() {
+  const cv = $('cardEdCv'), x = cv.getContext('2d'), k = cardEd.sc * cardEd.dpr, q = cardEd.q;
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.drawImage(cardEd.src, 0, 0, cv.width, cv.height);
+  // 枠の外を暗くする
+  x.fillStyle = 'rgba(0,0,0,.45)'; x.beginPath(); x.rect(0, 0, cv.width, cv.height);
+  x.moveTo(q[0][0] * k, q[0][1] * k); for (const i of [3, 2, 1]) x.lineTo(q[i][0] * k, q[i][1] * k); x.closePath(); x.fill('evenodd');
+  x.strokeStyle = '#ffd60a'; x.lineWidth = 1.5 * cardEd.dpr; x.beginPath();
+  q.forEach((p, i) => i ? x.lineTo(p[0] * k, p[1] * k) : x.moveTo(p[0] * k, p[1] * k)); x.closePath(); x.stroke();
+  // 上の辺の印（どちらが上か分かるように）
+  x.strokeStyle = '#fff'; x.lineWidth = 3 * cardEd.dpr; x.beginPath();
+  x.moveTo((q[0][0] * 0.7 + q[1][0] * 0.3) * k, (q[0][1] * 0.7 + q[1][1] * 0.3) * k); x.lineTo((q[0][0] * 0.3 + q[1][0] * 0.7) * k, (q[0][1] * 0.3 + q[1][1] * 0.7) * k); x.stroke();
+  q.forEach((p, i) => { x.beginPath(); x.arc(p[0] * k, p[1] * k, 11 * cardEd.dpr, 0, 6.2832);
+    x.fillStyle = cardEd.drag && cardEd.drag.i === i ? 'rgba(255,214,10,.15)' : 'rgba(255,214,10,.3)'; x.fill(); x.strokeStyle = '#ffd60a'; x.lineWidth = 1.5 * cardEd.dpr; x.stroke(); });
+  // 拡大鏡：動かしている角のまわりを大きく映す
+  const lp = $('cardEdLoupe');
+  if (cardEd.drag) {
+    const p = q[cardEd.drag.i], lx = lp.getContext('2d'), R = 22 / cardEd.sc;   // 画面上で半径22pxの範囲を3倍に
+    lx.fillStyle = '#000'; lx.fillRect(0, 0, 264, 264);
+    lx.drawImage(cardEd.src, p[0] - R, p[1] - R, 2 * R, 2 * R, 0, 0, 264, 264);
+    lx.strokeStyle = '#ffd60a'; lx.lineWidth = 2; lx.beginPath();
+    const a = q[(cardEd.drag.i + 3) % 4], b = q[(cardEd.drag.i + 1) % 4], z = 132 / R;
+    lx.moveTo(132 + (a[0] - p[0]) * z, 132 + (a[1] - p[1]) * z); lx.lineTo(132, 132); lx.lineTo(132 + (b[0] - p[0]) * z, 132 + (b[1] - p[1]) * z); lx.stroke();
+    lp.style.display = 'block';
+    const onLeft = p[0] * cardEd.sc < $('cardEdCv').clientWidth / 2;
+    lp.style.left = onLeft ? 'auto' : '0'; lp.style.right = onLeft ? '0' : 'auto';
+    lp.style.top = p[1] * cardEd.sc < 170 ? 'auto' : '0'; lp.style.bottom = p[1] * cardEd.sc < 170 ? '0' : 'auto';
+  } else lp.style.display = 'none';
+}
+async function openCardEditor(file) {
+  const im = await blobToImage(file);
+  const sc = Math.min(1, 1800 / Math.max(im.naturalWidth, im.naturalHeight));
+  const src = document.createElement('canvas'); src.width = Math.round(im.naturalWidth * sc); src.height = Math.round(im.naturalHeight * sc);
+  const sx = src.getContext('2d', { willReadFrequently: true }); sx.imageSmoothingQuality = 'high'; sx.drawImage(im, 0, 0, src.width, src.height);
+  URL.revokeObjectURL(im.src);
+  cardEd.src = src; cardEd.drag = null;
+  const found = detectCardQuad(src);
+  if (found) cardEd.q = found;
+  else {   // 見つからなかったとき：写真の中央にカードの形の枠を置く
+    const h = Math.min(src.height * 0.7, src.width * 0.7 / ASPECT), w = h * ASPECT, cx = src.width / 2, cy = src.height / 2;
+    cardEd.q = [[cx - w / 2, cy - h / 2], [cx + w / 2, cy - h / 2], [cx + w / 2, cy + h / 2], [cx - w / 2, cy + h / 2]];
+  }
+  $('cardEdMsg').textContent = found
+    ? 'カードの四隅を見つけました。ずれている角は、指でなぞって動かせます。'
+    : 'カードを自動で見つけられませんでした。黄色い丸を指で動かして、カードの四隅に合わせてください。';
+  $('cardEd').classList.remove('hidden');
+  cardEdLayout(); cardEdDraw();
+}
+function closeCardEditor() { $('cardEd').classList.add('hidden'); cardEd.src = null; cardEd.drag = null; }
+{
+  const cv = $('cardEdCv');
+  const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / cardEd.sc, (e.clientY - r.top) / cardEd.sc]; };
+  cv.addEventListener('pointerdown', e => {
+    if (!cardEd.src || cardEd.drag) return;
+    const p = pos(e); let bi = 0, bd = 1e18;
+    cardEd.q.forEach((c, i) => { const d = dist(c, p); if (d < bd) { bd = d; bi = i; } });
+    // 指で角が隠れないよう、触った所と角のずれを保ったまま動かす（角から離れた所を触ってもよい）
+    cardEd.drag = { i: bi, id: e.pointerId, dx: cardEd.q[bi][0] - p[0], dy: cardEd.q[bi][1] - p[1] };
+    try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+    e.preventDefault(); cardEdDraw();
+  });
+  cv.addEventListener('pointermove', e => {
+    const g = cardEd.drag; if (!g || g.id !== e.pointerId) return;
+    const p = pos(e);
+    cardEd.q[g.i] = [clamp(p[0] + g.dx, 0, cardEd.src.width - 1), clamp(p[1] + g.dy, 0, cardEd.src.height - 1)];
+    e.preventDefault(); cardEdDraw();
+  });
+  const up = e => { if (cardEd.drag && cardEd.drag.id === e.pointerId) { cardEd.drag = null; cardEdDraw(); } };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  window.addEventListener('resize', () => { if (cardEd.src) { cardEdLayout(); cardEdDraw(); } });
+}
+$('cardEdRot').addEventListener('click', () => { const q = cardEd.q; cardEd.q = [q[2], q[3], q[0], q[1]]; cardEdDraw(); });
+$('cardEdCancel').addEventListener('click', closeCardEditor);
+$('cardEdOk').addEventListener('click', async () => {
+  const cv = rectifyCard(cardEd.src, cardEd.q);
+  if (cv) {
+    const b = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.92));
+    if (b && cardTarget) { draftCards[cardTarget - 1] = { blob: b, changed: true }; draft.cardSel = cardTarget; showCardSlots(); }
+  }
+  closeCardEditor();
+});
+$('cardFile').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  setTimeout(() => healViewport(true), 200);
+  if (!f) return;
+  try { await openCardEditor(f); } catch (err) { console.error(err); closeCardEditor(); }
+});
+$('cardDel').addEventListener('click', () => { if (!draft.cardSel) return; draftCards[draft.cardSel - 1] = { blob: null, changed: true }; draft.cardSel = 0; showCardSlots(); });
 async function setThumbFromBlob(blob) {
   const th = $('homeThumb');
   if (th.dataset.url) URL.revokeObjectURL(th.dataset.url);
@@ -2246,6 +2476,14 @@ function openSettings() {
   draft = Object.assign({}, settings);
   draftHome = null;
   draftThumb = null;
+  const dc = draftCards = [1, 2, 3].map(() => ({ blob: null, changed: false }));
+  showCardSlots();
+  Promise.all([1, 2, 3].map(i => idb.get('card' + i).catch(() => null))).then(bs => {
+    if (draftCards !== dc) return;
+    bs.forEach((b, i) => { if (b && !dc[i].changed) dc[i].blob = b; });
+    if (draft.cardSel && !dc[draft.cardSel - 1].blob) draft.cardSel = 0;
+    showCardSlots();
+  });
   showThumbIn($('thumbPrev'), null, 'url');
   idb.get('thumb').then(b => { if (b && !draftThumb) showThumbIn($('thumbPrev'), b, 'url'); }).catch(() => {});
   if (draft.home) idb.get('home').then(b => { if (b && !draftHome) setThumbFromBlob(b); }).catch(() => {});
@@ -2288,6 +2526,13 @@ $('startBtn').addEventListener('click', async () => {
     } catch (e) { console.error(e); }
     draftThumb = null;
   }
+  if (draftCards) {
+    try {
+      for (let i = 0; i < 3; i++) if (draftCards[i].changed) { if (draftCards[i].blob) await idb.set('card' + (i + 1), draftCards[i].blob); else await idb.del('card' + (i + 1)); }
+      await applyCard(settings.cardSel ? draftCards[settings.cardSel - 1].blob : null);
+    } catch (e) { console.error(e); }
+    draftCards = null;
+  }
   placeBadge();
   closeSettings();
   healViewport(true);
@@ -2310,7 +2555,7 @@ if (initGL()) {
   ensureCamera();
   requestWakeLock();
 }
-window.__cc = { run, vision, get settings() { return settings; }, CFG, findLineIcon, blobToImage };
+window.__cc = { run, vision, cardEd, detectCardQuad, rectifyCard, openCardEditor, get draftCards() { return draftCards; }, get settings() { return settings; }, CFG, findLineIcon, blobToImage };
 })();
 </script>
 </body>
