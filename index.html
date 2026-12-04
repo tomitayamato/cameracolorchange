@@ -177,7 +177,6 @@
         </div>
         <div class="hint">本物のカメラでは、最後に撮った写真がここに出ます。写真の中央が丸く切り抜かれます。</div>
       </div>
-      <label class="row"><span>LINEに通知バッジも出す（サイン）</span><input type="checkbox" id="optLine" class="sw"></label>
     </div>
     <div class="group">
       <div class="row col">
@@ -193,7 +192,7 @@
         <div class="label">変わり方（クロスフェードの長さ）</div>
         <div class="stepper">
           <button id="fMinus" type="button">−</button>
-          <div id="fadeVal">1.5<span>秒</span></div>
+          <div id="fadeVal">0.0<span>秒</span></div>
           <button id="fPlus" type="button">＋</button>
         </div>
         <div class="hint" id="fadeHint"></div>
@@ -202,25 +201,18 @@
         <div class="label">本物のカードの縁を残す幅</div>
         <div class="stepper">
           <button id="iMinus" type="button">−</button>
-          <div id="insetVal">0.4<span>mm</span></div>
+          <div id="insetVal">0.0<span>mm</span></div>
           <button id="iPlus" type="button">＋</button>
         </div>
         <div class="hint" id="insetHint"></div>
       </div>
     </div>
     <div class="group">
-      <label class="row"><span>指をカードの手前に表示（オフ：偽カードを指より前に描く）</span><input type="checkbox" id="optFinger" class="sw"></label>
-      <label class="row"><span>ホーム画面の間はカメラを止めておく（録画マークと緑の点を出さない。タップしてからカメラを起動）</span><input type="checkbox" id="optCamOff" class="sw"></label>
-      <label class="row"><span>カードが映るまで黒い画面で待つ（最大3秒）</span><input type="checkbox" id="optWait" class="sw"></label>
-      <label class="row"><span>カードを認識してから数える</span><input type="checkbox" id="optDetect" class="sw"></label>
       <label class="row"><span>左右反転表示（インカメラ標準）</span><input type="checkbox" id="optMirror" class="sw"></label>
       <label class="row"><span>グリッド線を表示（本物のカメラでグリッドをオンにしている場合）</span><input type="checkbox" id="optGrid" class="sw"></label>
-      <label class="row"><span>認識枠を表示（練習用）</span><input type="checkbox" id="optDebug" class="sw"></label>
     </div>
     <button id="startBtn" class="btn primary" type="button">保存してスタート</button>
     <button id="cancelBtn" class="btn secondary" type="button">キャンセル</button>
-    <p class="note" id="diag"></p>
-    <p class="note">画面のどこかを2秒長押しすると、この設定画面が開きます。<br>起動画面を設定した場合：アプリを開くとホーム画面の画像が出ます。この間カメラは止まっているので、録画マークと緑の点は出ません（起動直後に、カメラの許可を済ませるため一瞬だけ出ます）。画像のカメラアイコンをタップするとカメラが起動し、カードを認識するまでは黒い画面（カメラ起動中）のまま待ちます。カメラ画面が出てから設定した秒数が経つと、ハートの2が本物のカードの映像に戻ります（クロスフェードを0秒にするとパッと変わります）。</p>
   </div>
 </div>
 
@@ -1444,13 +1436,16 @@ class Vision {
   }
 }
 // ==== CORE END ====
-const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false, waitCard: true, fade: 1.5, edge: 0.4, home: false, badge: null,
+const DEFAULTS = { seconds: 5, fromDetect: false, mirror: true, debug: false, waitCard: true, fade: 0, edge: 0, home: false, badge: null,
   camOff: true, lineBadge: false, fingerFront: false, grid: true };
+// 設定画面から外した項目。保存済みの古い値があっても必ずこの値で動かす
+const FIXED = { fromDetect: false, debug: false, waitCard: true, camOff: true, lineBadge: false, fingerFront: false };
 const STORE_KEY = 'cardcam.settings.v1', FOCAL_KEY = 'cardcam.focal.v1';
 
 // ======================= 設定の保存 =======================
 let settings = Object.assign({}, DEFAULTS);
 try { const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); if (s) settings = Object.assign(settings, s); } catch (e) {}
+Object.assign(settings, FIXED);
 if (/[?&]debug=1/.test(location.search)) settings.debug = true;
 { const m = /[?&]soft=([\d.]+)/.exec(location.search); if (m) CFG.insetSoft = parseFloat(m[1]); }   // 調整テスト用
 function applyGrid() { const g = document.getElementById('grid'); if (g) g.classList.toggle('hidden', settings.grid === false); }
@@ -2240,7 +2235,6 @@ $('homeFile').addEventListener('change', async e => {
   await setThumbFromBlob(f);
   showHomeDraft();
 });
-$('optLine').addEventListener('change', e => { draft.lineBadge = e.target.checked; showHomeDraft(); });
 $('homeDel').addEventListener('click', () => { draftHome = { blob: null, changed: true }; draft.home = false; draft.badge = null; showHomeDraft(); });
 $('homeThumb').addEventListener('click', e => {
   const r = e.currentTarget.getBoundingClientRect();
@@ -2248,15 +2242,7 @@ $('homeThumb').addEventListener('click', e => {
   draft.badge = { x: clamp((e.clientX - r.left) / r.width, 0, 1), y: clamp((e.clientY - r.top) / r.height, 0, 1), s };
   showHomeDraft();
 });
-function showDiag() {
-  const st = getComputedStyle($('safe'));
-  const os = (/OS (\d+[_\d]*)/.exec(navigator.userAgent) || [])[1];
-  $('diag').textContent = `画面情報：表示 ${window.innerWidth}×${window.innerHeight} ／ 画面 ${screen.width}×${screen.height} ／ ` +
-    `上の余白 ${Math.round(parseFloat(st.paddingTop) || 0)} ／ 下の余白 ${Math.round(parseFloat(st.paddingBottom) || 0)} ／ ` +
-    `${STANDALONE ? 'ホーム画面アプリ' : 'ブラウザ'}${os ? ' ／ iOS ' + os.replace(/_/g, '.') : ''}`;
-}
 function openSettings() {
-  showDiag();
   draft = Object.assign({}, settings);
   draftHome = null;
   draftThumb = null;
@@ -2269,13 +2255,7 @@ function openSettings() {
   showFade();
   if (typeof draft.edge !== 'number') draft.edge = DEFAULTS.edge;
   showInset();
-  $('optDetect').checked = draft.fromDetect;
-  $('optWait').checked = draft.waitCard;
-  $('optCamOff').checked = draft.camOff !== false;
-  $('optLine').checked = !!draft.lineBadge;
-  $('optFinger').checked = !!draft.fingerFront;
   $('optMirror').checked = draft.mirror;
-  $('optDebug').checked = draft.debug;
   $('optGrid').checked = draft.grid !== false;
   settingsEl.classList.remove('hidden');
   settingsEl.scrollTop = 0;
@@ -2289,15 +2269,9 @@ $('iMinus').addEventListener('click', () => setInset(draft.edge - 0.2));
 $('iPlus').addEventListener('click', () => setInset(draft.edge + 0.2));
 secRange.addEventListener('input', () => setSec(parseFloat(secRange.value)));
 $('startBtn').addEventListener('click', async () => {
-  draft.fromDetect = $('optDetect').checked;
-  draft.waitCard = $('optWait').checked;
-  draft.camOff = $('optCamOff').checked;
-  draft.lineBadge = $('optLine').checked;
-  draft.fingerFront = $('optFinger').checked;
   draft.mirror = $('optMirror').checked;
-  draft.debug = $('optDebug').checked;
   draft.grid = $('optGrid').checked;
-  settings = Object.assign({}, draft);
+  settings = Object.assign({}, draft, FIXED);
   saveSettings();
   applyGrid();
   if (draftHome && draftHome.changed) {
